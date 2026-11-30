@@ -44,7 +44,7 @@ const fillAndPost = async () => {
   if (from === undefined || to === undefined) throw new Error("amount inputs missing");
   fireEvent.change(from, { target: { value: "1" } });
   fireEvent.change(to, { target: { value: "5" } });
-  fireEvent.click(await screen.findByRole("button", { name: /Escrow & post order/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Lock and post order/ }));
 };
 
 beforeEach(() => {

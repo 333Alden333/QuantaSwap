@@ -786,8 +786,8 @@ export function SwapFlow({
     "lock-responder": {
       title: `Lock ${rPlan.symbol} on ${rCfg.name}`,
       desc: steps[1].own
-        ? `The app checks that their ${iPlan.symbol} are really locked. Then you lock ${fmtLeg(rPlan)} for them. If the swap does not complete, you get yours back first.${rLeg === "eth" && ethAsset.address !== null ? " Your wallet first asks you to allow the swap contract to use exactly that amount." : ""}`
-        : `The other side checks that your ${iPlan.symbol} is really locked. Then they lock ${fmtLeg(rPlan)} for you. If the swap does not complete, they get theirs back first.`,
+        ? `The app checks that the other side really locked their ${iPlan.symbol}. Then you lock ${fmtLeg(rPlan)} for them. If the swap does not complete, you get yours back first.${rLeg === "eth" && ethAsset.address !== null ? " Your wallet first asks you to allow the swap contract to use exactly that amount." : ""}`
+        : `The other side checks that you really locked your ${iPlan.symbol}. Then they lock ${fmtLeg(rPlan)} for you. If the swap does not complete, they get theirs back first.`,
       label: `Lock ${rPlan.symbol}`,
       action: () => lockLeg(rLeg),
       pendingText: `Their lock is on ${iCfg.name}. ${capitalize(depthWait(iCfg.confirmations))}, then you can lock.`,
@@ -1228,7 +1228,7 @@ export function SwapFlow({
                       ? // The margin closes the claim well before the timeout,
                         // so say plainly what happens next and when, or this
                         // reads as a dead end with funds inside.
-                        `Not safe to continue: ${step.issue}. Collecting this close to the deadline could reveal the code without you being paid. The side that locked it can take it back from ${new Date(initiatorRefundAt * 1000).toLocaleString()}, and the take-back button appears here then.`
+                        `Not safe to continue: ${step.issue}. Collecting this close to the deadline could fail. The side that locked the funds can take them back from ${new Date(initiatorRefundAt * 1000).toLocaleString()}; if that is you, the take-back button appears here then.`
                       : `Not safe to continue: their lock does not check out (${step.issue}).`}
                   </p>
                 ) : null}
@@ -1360,8 +1360,9 @@ export function SwapFlow({
             {unverifiedDeliveryPolicyLegs()
               .map((leg) => legByKey(leg).name)
               .join(" and ")}{" "}
-            network. Payouts still carry the extra fee, and the next step checks again. If a payout
-            cannot be delivered, it waits as a credit, which this page shows.
+            {unverifiedDeliveryPolicyLegs().length > 1 ? "networks" : "network"}. Payouts still
+            carry the extra fee, and the next step checks again. If a payout cannot be delivered, it
+            waits as a credit, which this page shows.
           </p>
         ) : null}
 
@@ -1540,8 +1541,8 @@ export function SwapFlow({
               Your {ownLockedLegs.map((leg) => legPlan[leg].symbol).join(" and ")} is locked in the
               swap contract.{" "}
               {releasableLegs.length > 0
-                ? "Take it back below before discarding: discarding deletes the code needed to take it back."
-                : "Take it back below once the waiting time ends, before discarding: discarding now deletes the code needed to take it back."}
+                ? "Take it back below before discarding: discarding deletes the swap details needed to take it back."
+                : "Take it back below once the waiting time ends, before discarding: discarding now deletes the swap details needed to take it back."}
             </span>
           ) : prelockChainUnknown ? (
             <span className="max-w-[60%] text-right text-xs text-amber-400">

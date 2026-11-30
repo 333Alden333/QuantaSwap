@@ -45,7 +45,7 @@ export function AwaitHashlock({ swap, onReady, onAbort }: Props) {
               replayed.intentDigest !== swap.intentDigest ||
               !sameSignedIntent(replayed, swap.intent)
             ) {
-              throw new Error("The order book changed the saved FillIntentV1 replay.");
+              throw new Error("The order book changed your saved request.");
             }
             if (!stop) setError(null);
           } catch (err) {

@@ -129,7 +129,9 @@ async function waitForEscrow(leg: LegKey, hashlock: string): Promise<void> {
     const state = await getLegState(leg, hashlock).catch(() => null);
     if (state && state.status === SwapStatus.Open) return;
     if (state && state.status !== SwapStatus.None) {
-      throw new Error("the locked funds were already paid out; use the recovery notice above");
+      throw new Error(
+        "the locked funds already left the swap contract (paid out or taken back); use the recovery notice above",
+      );
     }
     await sleep(3000);
   }
@@ -634,7 +636,9 @@ export function PostOrderCard({
       if (state.status !== SwapStatus.Open) {
         clearPrelockStage();
         setStaged(null);
-        throw new Error("the locked funds were already paid out; the old record was removed");
+        throw new Error(
+          "the locked funds already left the swap contract (paid out or taken back); the old record was removed",
+        );
       }
       setStagedChain("open");
       await listStagedOrder(staged, ethAccount, qrlAccount);
@@ -744,7 +748,7 @@ export function PostOrderCard({
       !window.confirm(
         "Discard this record? Only do this if you rejected or never sent the lock transaction. " +
           "If a lock is still confirming, discarding now leaves those funds locked until the 48h time runs out, " +
-          "and you would need the code from your wallet history to take them back. Discard anyway?",
+          "and you would need the swap id from the lock transaction in your wallet history to take them back. Discard anyway?",
       )
     ) {
       return;
@@ -871,8 +875,8 @@ export function PostOrderCard({
                   : stagedChain === "absent"
                     ? "A post did not finish and nothing is locked. If you rejected or never sent the lock, discard this record. If you just approved it, it may still be confirming: check again in a moment."
                     : `A post did not finish (${stagedAmount ?? "funds"}). Check the lock again, then finish listing or take your funds back.`}{" "}
-              This record holds the code needed to take your funds back, so it is kept until you
-              resolve it.
+              This record holds the swap details needed to take your funds back, so it is kept until
+              you resolve it.
             </p>
             <div className="flex flex-wrap gap-2">
               {/* Adapt to the probed chain state: lead with Release only when
@@ -965,7 +969,7 @@ export function PostOrderCard({
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted-foreground">Timelocks</span>
+            <span className="text-muted-foreground">Take-back times</span>
             <span className="font-numeric">
               {prefund
                 ? "You can take yours back after 48h, the taker after 1h"
@@ -1051,8 +1055,8 @@ export function PostOrderCard({
                       : "Posting…"
                     : prefund
                       ? isPrivate
-                        ? "Escrow & post private order"
-                        : "Escrow & post order"
+                        ? "Lock and post private order"
+                        : "Lock and post order"
                       : isPrivate
                         ? "Post private order"
                         : "Post order"}

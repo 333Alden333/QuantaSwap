@@ -186,7 +186,7 @@ export function verifyTakerFill(
     throw new Error("The taker backed out of this match. Locking is blocked.");
   }
   if (order.equivocated === true || order.cancelProof !== undefined) {
-    throw new Error("The maker published conflicting terminal messages. Funding is blocked.");
+    throw new Error("The maker sent conflicting final messages. Locking is blocked.");
   }
   if (order.fill === undefined && order.fillAuth === undefined) return null;
   if (
@@ -196,10 +196,10 @@ export function verifyTakerFill(
     order.fillAuth === undefined ||
     order.selectedIntent === undefined
   ) {
-    throw new Error("The order contains an incomplete FillV1. Funding is blocked.");
+    throw new Error("The maker's match is incomplete. Locking is blocked.");
   }
   if (now >= order.fillAuth.expiresAt) {
-    throw new Error("The maker response deadline passed before funding. Request a fresh order.");
+    throw new Error("The maker did not respond before the deadline. Request a fresh order.");
   }
   if (
     order.orderDigest !== recovery.orderDigest ||
@@ -219,11 +219,11 @@ export function verifyTakerFill(
       allowExpired: true,
     })
   ) {
-    throw new Error("The maker FillV1 proof is invalid. Funding is blocked.");
+    throw new Error("The maker's match is invalid. Locking is blocked.");
   }
   const digest = fillDigest(order.fill, order.makerAuth, order.fillAuth);
   if (order.fillDigest !== undefined && order.fillDigest !== digest) {
-    throw new Error("The order book returned a mismatched FillV1 digest.");
+    throw new Error("The order book returned a match that does not fit its proof.");
   }
   return { signed: { fill: order.fill, auth: order.fillAuth }, digest };
 }

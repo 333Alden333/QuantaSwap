@@ -206,7 +206,7 @@ export function PrivateOrderPage({ eth, qrl, swap, setSwap }: Props) {
         setSwap(recovery);
         const submitted = await submitFillIntent(order.id, signed, order.bookId, shareToken);
         if (submitted.intentDigest !== digest || !sameSignedIntent(submitted, signed)) {
-          throw new Error("The order book did not preserve the signed FillIntentV1 request.");
+          throw new Error("The order book did not keep your signed request.");
         }
       })()
         .then(() => {

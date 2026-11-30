@@ -138,7 +138,7 @@ export function SwapCard({ ethAccount, qrlAccount, onStart }: Props) {
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted-foreground">Timelocks</span>
+            <span className="text-muted-foreground">Take-back times</span>
             <span className="font-numeric">2h for the first lock / 1h for the second</span>
           </div>
         </div>

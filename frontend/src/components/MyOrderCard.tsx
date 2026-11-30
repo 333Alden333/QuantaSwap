@@ -385,7 +385,7 @@ export function MyOrderCard({
           };
           const selectedDigest = protocolIntentDigest(selectedSigned.intent, selectedSigned.auth);
           if (selected.intentDigest !== selectedDigest) {
-            throw new Error("The selected FillIntentV1 digest is invalid.");
+            throw new Error("The selected request is invalid.");
           }
 
           const now = Math.floor(Date.now() / 1000);
@@ -680,7 +680,8 @@ export function MyOrderCard({
         for (let i = 0; ; i += 1) {
           const cur = await getLegState(pre.leg, pre.hashlock).catch(() => null);
           if (cur && cur.status !== SwapStatus.Open) break;
-          if (i >= 39) throw new Error("release broadcast but not confirmed yet; retry shortly");
+          if (i >= 39)
+            throw new Error("taking your funds back is not confirmed yet; try again shortly");
           await sleep(3000);
         }
       }
@@ -776,8 +777,8 @@ export function MyOrderCard({
           <div className="space-y-2 rounded-md border border-amber-400/40 bg-amber-400/10 p-3">
             <p className="text-xs leading-relaxed text-amber-400">
               The order is gone from the book, but your locked funds may still be in the swap
-              contract. Take them back to your wallet. This page keeps the code needed for that
-              until then.
+              contract. Take them back to your wallet. This page keeps the swap details needed for
+              that until then.
             </p>
             <Button size="sm" variant="outline" disabled={busy} onClick={releaseEscrow}>
               {busy ? "Taking back…" : "Take back my funds"}

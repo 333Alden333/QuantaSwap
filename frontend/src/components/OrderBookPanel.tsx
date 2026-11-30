@@ -302,7 +302,7 @@ export function OrderBookPanel({
         saveActiveSwap(recovery);
         const submitted = await submitFillIntent(routedOrder.id, signed, routedOrder.bookId);
         if (submitted.intentDigest !== digest || !sameSignedIntent(submitted, signed)) {
-          throw new Error("The order book did not preserve the signed FillIntentV1 request.");
+          throw new Error("The order book did not keep your signed request.");
         }
         return recovery;
       })()
