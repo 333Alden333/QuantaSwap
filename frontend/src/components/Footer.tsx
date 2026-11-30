@@ -42,7 +42,7 @@ export function Footer() {
             // created against, so a swap started before the HTLCv3 cutover is
             // recovered in the release that created it.
             <a href={LEGACY_RELEASE_PATH} className="hover:text-foreground">
-              Locked funds before the HTLCv3 cutover? Open the previous release
+              Funds locked before the contract update? Open the previous release
             </a>
           )}
         </div>

@@ -118,7 +118,7 @@ function assertPortableMakerOrder(
     current.toAmount !== local.toAmount ||
     !prelockMatches
   ) {
-    throw new Error("The portable order no longer matches its locally saved terms.");
+    throw new Error("This order no longer matches the copy saved in this browser.");
   }
 }
 
@@ -228,7 +228,7 @@ export function MyOrderCard({
           const now = Math.floor(Date.now() / 1000);
           if (pre.initiatorTimeout - now < MIN_TAKEABLE_RUNWAY_S) {
             throw new Error(
-              "too little time remains on the pre-funded escrow to swap safely; release it and relist",
+              "too little time is left on your lock to swap safely; take your funds back and post the order again",
             );
           }
           swap = {
@@ -339,10 +339,10 @@ export function MyOrderCard({
         const matched = await withOrderSelectionLock(snapshot.id, async () => {
           const saved = loadMyOrder();
           if (saved === null || saved.id !== snapshot.id) {
-            throw new Error("The local portable-order recovery record is missing.");
+            throw new Error("The recovery copy of this order saved in this browser is missing.");
           }
           if (!ethAccount || !qrlAccount) {
-            throw new Error("Connect both wallets before selecting a fill request.");
+            throw new Error("Connect both wallets before picking a request.");
           }
           const current = await getOrder(saved.id, saved.shareToken ?? undefined, saved.bookId);
           setOrder(current);
@@ -350,7 +350,7 @@ export function MyOrderCard({
           const makerAuth = current.makerAuth;
           const currentOrderDigest = current.orderDigest;
           if (makerAuth === undefined || currentOrderDigest === undefined) {
-            throw new Error("The portable order proof is incomplete.");
+            throw new Error("The saved proof of this order is incomplete.");
           }
           const savedDirection = saved.direction;
           const savedFromAmount = saved.fromAmount;
@@ -359,14 +359,14 @@ export function MyOrderCard({
             current.makerEthAccount.toLowerCase() !== ethAccount.toLowerCase() ||
             current.makerQrlAccount.toLowerCase() !== qrlAccount.toLowerCase()
           ) {
-            throw new Error("Connect the same maker accounts that authored this OrderV1.");
+            throw new Error("Connect the same maker accounts that created this order.");
           }
           if (current.equivocated === true || current.cancelProof !== undefined) {
-            throw new Error("Conflicting terminal messages were detected. Funding is blocked.");
+            throw new Error("Conflicting final messages were found. Locking is blocked.");
           }
           if (current.status === "locking" && saved.fill === undefined) {
             throw new Error(
-              "The book has a terminal FillV1 without the matching local signed proof. Funding is blocked.",
+              "The book has a finished match without the matching saved record. Locking is blocked.",
             );
           }
 
@@ -385,7 +385,7 @@ export function MyOrderCard({
           };
           const selectedDigest = protocolIntentDigest(selectedSigned.intent, selectedSigned.auth);
           if (selected.intentDigest !== selectedDigest) {
-            throw new Error("The selected FillIntentV1 digest is invalid.");
+            throw new Error("The selected request is invalid.");
           }
 
           const now = Math.floor(Date.now() / 1000);
@@ -410,13 +410,11 @@ export function MyOrderCard({
             const initiatorTimeout =
               saved.prelock === null ? now + INITIATOR_TIMEOUT_S : saved.prelock.initiatorTimeout;
             if (saved.prelock !== null && initiatorTimeout - now < SIGNED_PRELOCK_RUNWAY_S) {
-              throw new Error(
-                "Too little time remains on the pre-funded escrow for a signed fill.",
-              );
+              throw new Error("Too little time is left on your lock for this swap.");
             }
             respondBy = Math.min(now + SIGNED_FILL_RESPONSE_S, makerAuth.expiresAt);
             if (respondBy - now < 60) {
-              throw new Error("This OrderV1 expires too soon to publish a safe FillV1.");
+              throw new Error("This order expires too soon to start a safe swap.");
             }
             draft = {
               orderDigest: currentOrderDigest,
@@ -430,7 +428,7 @@ export function MyOrderCard({
             };
           }
           if (draft === undefined || respondBy === undefined || preimage === undefined) {
-            throw new Error("The FillV1 recovery draft is incomplete.");
+            throw new Error("The saved match draft is incomplete.");
           }
 
           const staged: MyOrderRef = {
@@ -455,7 +453,7 @@ export function MyOrderCard({
             }));
           const digest = protocolFillDigest(signed.fill, makerAuth, signed.auth);
           if (staged.fillDigest !== undefined && staged.fillDigest !== digest) {
-            throw new Error("The saved FillV1 digest does not match its proof.");
+            throw new Error("The saved match does not fit its proof.");
           }
           const signedHandle: MyOrderRef = {
             ...staged,
@@ -483,7 +481,7 @@ export function MyOrderCard({
           }
           if (terminal.released === true) {
             throw new Error(
-              "The taker released this fill before funding. This OrderV1 is finished; publish a fresh order.",
+              "The taker backed out before locking. This order is finished. Post a new one.",
             );
           }
           if (
@@ -502,7 +500,7 @@ export function MyOrderCard({
             }) ||
             Math.floor(Date.now() / 1000) >= terminal.fillAuth.expiresAt
           ) {
-            throw new Error("The terminal FillV1 response failed local verification.");
+            throw new Error("The final match from the book failed the check in this browser.");
           }
 
           const swap: ActiveSwap = {
@@ -610,10 +608,10 @@ export function MyOrderCard({
       const makerAuth = view.makerAuth;
       const currentOrderDigest = view.orderDigest;
       if (makerAuth === undefined || currentOrderDigest === undefined) {
-        throw new Error("The portable order proof is incomplete.");
+        throw new Error("The saved proof of this order is incomplete.");
       }
       if (saved.fill !== undefined || view.fill !== undefined) {
-        throw new Error("A signed FillV1 already exists. This OrderV1 cannot be cancelled.");
+        throw new Error("A taker is already matched. This order cannot be cancelled.");
       }
       const signed =
         saved.cancel ??
@@ -625,7 +623,7 @@ export function MyOrderCard({
         }));
       const digest = protocolCancelDigest(signed.cancel, makerAuth, signed.auth);
       if (saved.cancelDigest !== undefined && saved.cancelDigest !== digest) {
-        throw new Error("The saved CancelV1 digest does not match its proof.");
+        throw new Error("The saved cancellation does not fit its proof.");
       }
       saveMyOrder({ ...saved, cancel: signed, cancelDigest: digest });
       const cancelled = await cancelSignedOrder(saved.id, signed, saved.bookId, saved.token);
@@ -637,7 +635,7 @@ export function MyOrderCard({
           allowExpired: true,
         })
       ) {
-        throw new Error("The CancelV1 response failed local verification.");
+        throw new Error("The cancellation from the book failed the check in this browser.");
       }
     },
     [myOrder, qrlRequest, qrlWalletRdns],
@@ -682,7 +680,8 @@ export function MyOrderCard({
         for (let i = 0; ; i += 1) {
           const cur = await getLegState(pre.leg, pre.hashlock).catch(() => null);
           if (cur && cur.status !== SwapStatus.Open) break;
-          if (i >= 39) throw new Error("release broadcast but not confirmed yet; retry shortly");
+          if (i >= 39)
+            throw new Error("taking your funds back is not confirmed yet; try again shortly");
           await sleep(3000);
         }
       }
@@ -711,15 +710,15 @@ export function MyOrderCard({
         if (reading === null) {
           setDeferredRelease(target);
           throw new Error(
-            "the escrow is released, and the payout could not be confirmed from chain yet. This order stays open until it is: retry shortly.",
+            "your lock is released, but the app could not yet confirm that the funds arrived in your wallet. This order stays open until it can. Try again shortly.",
           );
         }
         if (attributedCredit(reading) > 0n) {
           setDeferredRelease(target);
           throw new Error(
-            `the escrow is released, and the payout could not be delivered to your address, so the HTLC is holding it as a credit. Collect it below; this order stays until you do.${
+            `your lock is released, but the funds could not be delivered to your address, so the swap contract is holding them for you. Collect them below. This order stays until you do.${
               reading.global > attributedCredit(reading)
-                ? " That address also holds a credit from other swaps, and collecting moves the whole balance."
+                ? " That address also holds funds from other swaps, and collecting moves the whole balance."
                 : ""
             }`,
           );
@@ -777,17 +776,18 @@ export function MyOrderCard({
         {orphaned ? (
           <div className="space-y-2 rounded-md border border-amber-400/40 bg-amber-400/10 p-3">
             <p className="text-xs leading-relaxed text-amber-400">
-              The listing is gone from the book, but your pre-funded escrow may still sit on-chain.
-              Release it to reclaim your funds; this handle keeps the swap secret until then.
+              The order is gone from the book, but your locked funds may still be in the swap
+              contract. Take them back to your wallet. This page keeps the swap details needed for
+              that until then.
             </p>
             <Button size="sm" variant="outline" disabled={busy} onClick={releaseEscrow}>
-              {busy ? "Releasing…" : "Release escrow"}
+              {busy ? "Taking back…" : "Take back my funds"}
             </Button>
           </div>
         ) : order?.makerAuth !== undefined && order.status === "locking" && order.released ? (
           <p className="rounded-md border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-400">
-            The selected taker released this terminal fill. Do not fund it. Reclaim any unassigned
-            pre-funded escrow, then publish a fresh OrderV1.
+            The matched taker backed out. Do not lock for them. Take back any funds you locked, then
+            post a new order.
           </p>
         ) : order?.makerAuth !== undefined ? (
           <p className="flex items-start gap-2 text-sm text-muted-foreground">
@@ -797,10 +797,10 @@ export function MyOrderCard({
             />
             <span>
               {order.status === "locking"
-                ? "FillV1 published and verified. Preparing the atomic swap."
+                ? "A taker is matched. Preparing the swap."
                 : busy
-                  ? "Reviewing signed FillIntentV1 requests. Your exact selection is saved before the wallet prompt."
-                  : "Portable OrderV1 is live. This browser selects the earliest valid signed request and publishes one terminal FillV1."}
+                  ? "Reviewing the takers' signed requests. Your choice is saved before your wallet asks."
+                  : "Your order is live. This browser picks the first valid request and matches that taker."}
             </span>
           </p>
         ) : order?.status === "accepted" ? (
@@ -816,10 +816,10 @@ export function MyOrderCard({
             <span>
               {myOrder.prelock !== null
                 ? shareUrl
-                  ? "Private pre-funded order: hidden from the book, escrow already on-chain. When your counterparty accepts, you assign them with one transaction."
-                  : "Listed pre-funded: your escrow is already on-chain. Keep this page open: when someone accepts, you assign them with one transaction."
+                  ? "Private order, hidden from the book. Your funds are already locked. When the other side accepts, you name them as the receiver with one transaction."
+                  : "Listed on the book. Your funds are already locked. Keep this page open: when someone accepts, you name them as the receiver with one transaction."
                 : shareUrl
-                  ? "Private order: hidden from the book. Keep this page open: when your counterparty accepts, you lock first."
+                  ? "Private order, hidden from the book. Keep this page open: when the other side accepts, you lock first."
                   : "Listed on the order book, waiting for a taker. Keep this page open: when someone accepts, you lock first."}
             </span>
           </p>
@@ -850,7 +850,7 @@ export function MyOrderCard({
             <p className="text-xs leading-relaxed text-muted-foreground">
               {order.allowedTakerEth || order.allowedTakerQrl
                 ? "Anyone with this link can view the order, but only the reserved taker can accept it."
-                : "Anyone with this link can take the order; share it only with your counterparty."}
+                : "Anyone with this link can take the order. Share it only with the person you trade with."}
             </p>
           </div>
         ) : null}
@@ -893,7 +893,7 @@ export function MyOrderCard({
                     even though the accepted state hides the normal one. */}
                 {myOrder.prelock !== null ? (
                   <Button size="sm" variant="outline" disabled={busy} onClick={releaseEscrow}>
-                    Release escrow &amp; cancel
+                    Take back my funds and cancel
                   </Button>
                 ) : null}
               </div>
@@ -906,7 +906,7 @@ export function MyOrderCard({
         order.released ? (
           myOrder.prelock !== null ? (
             <Button variant="outline" size="sm" disabled={busy} onClick={releaseEscrow}>
-              {busy ? "Releasing…" : "Release escrow"}
+              {busy ? "Taking back…" : "Take back my funds"}
             </Button>
           ) : (
             <Button variant="outline" size="sm" disabled={busy} onClick={close}>
@@ -916,7 +916,7 @@ export function MyOrderCard({
         ) : !orphaned && order?.status === "open" && !terminalProofSaved ? (
           myOrder.prelock !== null ? (
             <Button variant="outline" size="sm" disabled={busy} onClick={releaseEscrow}>
-              {busy ? "Releasing…" : "Release escrow & cancel"}
+              {busy ? "Taking back…" : "Take back my funds and cancel"}
             </Button>
           ) : (
             <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>

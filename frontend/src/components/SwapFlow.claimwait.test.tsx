@@ -184,7 +184,7 @@ const tick = (ms: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
-const claimButton = () => screen.queryByRole("button", { name: /^Claim/ });
+const claimButton = () => screen.queryByRole("button", { name: /^Collect/ });
 const revealed = () => {
   legStatus.qrl = 1;
   legStatus.eth = 2;
@@ -252,11 +252,9 @@ describe("claim hold", () => {
     events.eth = [{ kind: "claimed", txHash: MAKER_HASH, blockNumber: 7 }];
     render(ui());
     await tick(6_000);
-    expect(screen.getByTestId("swap-now").textContent).toContain(
-      "Your maker may submit this claim for you.",
-    );
+    expect(screen.getByTestId("swap-now").textContent).toContain("Your maker may collect for you.");
     const hold = screen.getByTestId("claim-hold");
-    expect(hold.textContent).toContain("Waiting for your maker's claim");
+    expect(hold.textContent).toContain("Waiting for your maker to collect for you");
     expect(hold.textContent).toContain(HOLD_END_NOTE);
     expect(hold.textContent).toContain(QRL_BLOCK_NOTE);
   });
@@ -280,10 +278,10 @@ describe("claim hold", () => {
     render(ui());
     await tick(6_000);
     expect(screen.getByTestId("claim-hold").textContent).toContain(
-      "Checking for your maker's claim",
+      "Checking whether your maker collected for you",
     );
     expect(screen.getByTestId("swap-now").textContent).toBe(
-      "Checking whether your maker's claim is still on its way.",
+      "Checking whether your maker is still collecting for you.",
     );
     expect(claimButton()).toBeNull();
     await tick(20_000);
@@ -357,7 +355,7 @@ describe("claim hold", () => {
     await tick(6_000);
     // Found on the first reading: nothing will start by itself.
     expect(screen.getByTestId("swap-now").textContent).not.toContain("your wallet opens");
-    expect(screen.getByTestId("swap-now").textContent).toContain("the Claim button appears.");
+    expect(screen.getByTestId("swap-now").textContent).toContain("the Collect button appears.");
     view.unmount();
     cleanup();
     chain.delayMs = 0;
@@ -416,7 +414,7 @@ describe("own transaction wait", () => {
     sender.failAfterReport = true;
     render(ui());
     await tick(6_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(2_000);
     expect(document.querySelector(".text-destructive")).not.toBeNull();
     expect(screen.queryByTestId("own-tx-wait")).toBeNull();
@@ -449,7 +447,7 @@ describe("own transaction wait", () => {
     revealedLongAgo();
     render(ui());
     await tick(6_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(65_000);
     const wait = screen.getByTestId("own-tx-wait");
     expect(wait.textContent).toContain("1:0");
@@ -501,7 +499,7 @@ describe("hold rules", () => {
     await tick(10_000);
     expect(screen.getByTestId("claim-hold")).toBeTruthy();
     expect(screen.getByTestId("swap-now").textContent).not.toContain("your wallet opens");
-    expect(screen.getByTestId("swap-now").textContent).toContain("the Claim button appears.");
+    expect(screen.getByTestId("swap-now").textContent).toContain("the Collect button appears.");
   });
 });
 
@@ -577,7 +575,7 @@ describe("crossed claims", () => {
     revealedLongAgo();
     render(ui());
     await tick(6_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(2_000);
   };
 
@@ -605,9 +603,9 @@ describe("crossed claims", () => {
     revealedLongAgo();
     render(ui());
     await tick(6_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(190_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(1_000);
     // The old hash is still stored, but this attempt has reported nothing.
     expect(screen.getByTestId("swap-now").textContent).toMatch(
@@ -628,11 +626,11 @@ describe("crossed claims", () => {
     claimer.addr = TAKER_QRL_HEX;
     render(ui());
     await tick(6_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(1_000);
     // The first claim stays unconfirmed past the wait, so a second is sent.
     await tick(190_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(1_000);
     expect(sends).toEqual(["claim", "claim"]);
     // The first one lands and claims; the second is rolled back.
@@ -659,7 +657,7 @@ describe("crossed claims", () => {
     events.qrl = [{ kind: "claimed", txHash: MAKER_HASH, blockNumber: 7 }];
     render(ui());
     await tick(6_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(2_000);
     claimer.addr = `0x${"99".repeat(20)}`;
     legStatus.eth = 2;
@@ -684,7 +682,7 @@ describe("crossed claims", () => {
     events.qrl = [{ kind: "claimed", txHash: MAKER_HASH, blockNumber: 7 }];
     render(ui());
     await tick(6_000);
-    fireEvent.click(screen.getByRole("button", { name: /^Claim/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Collect/ }));
     await tick(2_000);
     claimer.addr = `0x${"88".repeat(20)}`;
     legStatus.eth = 2;

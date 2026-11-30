@@ -19,27 +19,27 @@ export async function prelockEscrowIssue(
   assetSymbol: EthAssetSymbol,
 ): Promise<string | null> {
   if (order.hashlock === null || order.initiatorTimeout === null) {
-    return "the order carries no escrow anchors";
+    return "the order has no lock details";
   }
   const leg = initiatorLeg(order.direction);
   const asset = ETH_ASSETS[assetSymbol];
   const expectedToken = leg === "eth" ? (asset.address ?? NATIVE_TOKEN) : nativeTokenForLeg(leg);
   const state = await getLegState(leg, order.hashlock);
   if (state.status !== SwapStatus.Open) {
-    return "no open escrow exists under this order's hashlock";
+    return "nothing is locked for this order";
   }
   if (!sameAddr(state.token, expectedToken)) {
-    return "the escrow holds a different asset than the order sells";
+    return "the lock holds a different asset than the order offers";
   }
   if (state.amount !== BigInt(order.fromAmount)) {
     const decimals = leg === "eth" ? asset.decimals : 18;
-    return `the escrow holds ${formatUnits(state.amount, decimals)}, not the listed amount`;
+    return `the lock holds ${formatUnits(state.amount, decimals)} and the order lists a different amount`;
   }
   if (!sameAddr(state.recipient, nativeTokenForLeg(leg))) {
-    return "the escrow is already assigned to another taker";
+    return "the lock already names another taker as the receiver";
   }
   if (state.timeout - Math.floor(Date.now() / 1000) < MIN_TAKEABLE_RUNWAY_S) {
-    return "too little time remains on the escrow to swap safely";
+    return "too little time is left on the lock to swap safely";
   }
   return null;
 }

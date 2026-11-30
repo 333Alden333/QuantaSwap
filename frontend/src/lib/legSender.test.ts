@@ -214,12 +214,14 @@ describe("secret-bearing claim preflight", () => {
       qrlRequest: vi.fn(),
     });
 
-    await expect(send("eth", DATA, 0n)).rejects.toThrow(/preflight rejected/);
+    await expect(send("eth", DATA, 0n)).rejects.toThrow(
+      /check before collecting on Ethereum failed/,
+    );
     expect(sendTransaction).not.toHaveBeenCalled();
   });
 
   describe("wallet send failures", () => {
-    const FAILED = /submission failed; check chain state before retrying/;
+    const FAILED = /failed; check the network state before trying again/;
     const HASH = `0x${"ab".repeat(32)}`;
 
     // A decline leaves the sender as a bare code-4001 error: none of the

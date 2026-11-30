@@ -99,7 +99,7 @@ export function SwapCard({ ethAccount, qrlAccount, onStart }: Props) {
       <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
           <CardTitle className="text-xl">Swap</CardTitle>
-          <span className="text-xs text-muted-foreground">HTLC protocol mode</span>
+          <span className="text-xs text-muted-foreground">Direct swap</span>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -138,8 +138,8 @@ export function SwapCard({ ethAccount, qrlAccount, onStart }: Props) {
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted-foreground">Timelocks</span>
-            <span className="font-numeric">2h initiator / 1h responder</span>
+            <span className="text-muted-foreground">Take-back times</span>
+            <span className="font-numeric">2h for the first lock / 1h for the second</span>
           </div>
         </div>
 
@@ -155,8 +155,8 @@ export function SwapCard({ ethAccount, qrlAccount, onStart }: Props) {
         </Button>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Protocol-mode sandbox: no order book yet, so you act as both sides of the swap and can
-          watch the HTLC handshake happen live on both chains. Rates are whatever you enter.
+          Sandbox: no order book yet, so you act as both sides of the swap and can watch each step
+          happen live on both networks. Rates are whatever you enter.
         </p>
       </CardContent>
     </Card>

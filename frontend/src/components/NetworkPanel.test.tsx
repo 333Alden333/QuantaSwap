@@ -22,12 +22,16 @@ describe("NetworkPanel", () => {
     expect(screen.queryByText(/byte-identical bytecode/)).toBeNull();
     expect(
       screen
-        .getByRole("link", { name: `View ${QRL_LEG.name} HTLC ${QRL_LEG.htlc} on explorer` })
+        .getByRole("link", {
+          name: `View the ${QRL_LEG.name} swap contract ${QRL_LEG.htlc} on the explorer`,
+        })
         .getAttribute("href"),
     ).toBe(`https://shorscan.com/address/${QRL_LEG.htlc}`);
     expect(
       screen
-        .getByRole("link", { name: `View ${ETH_LEG.name} HTLC ${ETH_LEG.htlc} on explorer` })
+        .getByRole("link", {
+          name: `View the ${ETH_LEG.name} swap contract ${ETH_LEG.htlc} on the explorer`,
+        })
         .getAttribute("href"),
     ).toBe(`https://sepolia.etherscan.io/address/${ETH_LEG.htlc}`);
   });

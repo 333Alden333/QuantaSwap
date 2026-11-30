@@ -302,7 +302,7 @@ export function OrderBookPanel({
         saveActiveSwap(recovery);
         const submitted = await submitFillIntent(routedOrder.id, signed, routedOrder.bookId);
         if (submitted.intentDigest !== digest || !sameSignedIntent(submitted, signed)) {
-          throw new Error("The order book did not preserve the signed FillIntentV1 request.");
+          throw new Error("The order book did not keep your signed request.");
         }
         return recovery;
       })()
@@ -519,7 +519,7 @@ export function OrderBookPanel({
           {row.order.prelocked === true ? (
             <span
               className="ml-1.5 rounded-sm bg-success/15 px-1 py-px text-[10px] font-medium text-success"
-              title="The maker escrowed funds at post time; verified on-chain before you commit"
+              title="The maker locked these funds when posting. The app checks that before you commit"
             >
               funded
             </span>
@@ -622,53 +622,52 @@ export function OrderBookPanel({
             {pending.prelocked === true && escrow?.id === pending.id ? (
               escrow.status === "checking" ? (
                 <p className="text-xs text-muted-foreground">
-                  Verifying the pre-funded escrow on-chain…
+                  Checking that the maker&apos;s funds are locked…
                 </p>
               ) : escrow.issue !== null ? (
                 <p className="text-xs text-destructive">
-                  Pre-funded escrow check failed: {escrow.issue}. Taking is blocked; the listing is
-                  not what it claims.
+                  The check of the maker&apos;s lock failed: {escrow.issue}. You cannot take this
+                  order, because the listing does not match what is locked.
                 </p>
               ) : escrow.status === "unverified" ? (
                 <p className="text-xs text-amber-400">
-                  Could not verify the pre-funded escrow right now. You can still take: nothing
-                  moves from your side before your client re-verifies it on-chain.
+                  Could not check the maker&apos;s lock right now. You can still take the order:
+                  nothing moves from your side before the app checks it again.
                 </p>
               ) : (
                 <p className="text-xs text-success">
-                  Pre-funded escrow verified on-chain: the maker&apos;s funds are already locked.
+                  The maker&apos;s funds are locked in the swap contract.
                 </p>
               )
             ) : null}
             {proof?.id === pending.id ? (
               proof.status === "checking" ? (
                 <p className="text-xs text-muted-foreground">
-                  Verifying the maker&apos;s ML-DSA-87 OrderV1 proof…
+                  Checking the maker&apos;s signature…
                 </p>
               ) : proof.status === "invalid" ? (
                 <p className="text-xs text-destructive">
-                  The maker signature is invalid or expired. Taking is blocked.
+                  The maker&apos;s signature is invalid or expired. You cannot take this order.
                 </p>
               ) : proof.status === "valid" ? (
                 <p className="text-xs text-success">
-                  Maker&apos;s portable OrderV1 signature verified in this browser.
+                  The maker&apos;s signature checks out in this browser.
                 </p>
               ) : (
-                <p className="text-xs text-amber-400">
-                  Legacy local-liquidity order: no portable maker proof is attached.
-                </p>
+                <p className="text-xs text-amber-400">Older order without a maker signature.</p>
               )
             ) : null}
             <p className="text-xs text-muted-foreground">
               {pending.makerAuth !== undefined
-                ? "Confirming asks your QRL wallet to sign a short-lived FillIntentV2. The maker selects one request and publishes a signed FillV2 before you can fund. No funds move during either signature."
+                ? "Confirming asks your QRL wallet to sign a short request. The maker picks one request and signs a match before you lock anything. No funds move during either signature."
                 : pending.prelocked === true
-                  ? "Confirming reserves this order; the maker only assigns you as recipient. It counts toward your daily take allowance whether or not you complete it."
-                  : "Confirming reserves this order and the maker starts locking their leg. It counts toward your daily take allowance whether or not you complete it."}
+                  ? "Confirming reserves this order. The maker then names you as the receiver. It counts toward your daily limit whether or not you complete it."
+                  : "Confirming reserves this order and the maker starts locking. It counts toward your daily limit whether or not you complete it."}
             </p>
             {pending.makerAuth !== undefined && signingScheme === null ? (
               <p className="text-xs text-amber-400">
-                Connect MyQRLWallet Extension or the MyQRLWallet web wallet for portable V2 orders.
+                Connect MyQRLWallet Extension or the MyQRLWallet web wallet for orders with a maker
+                signature.
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
@@ -685,7 +684,7 @@ export function OrderBookPanel({
                 }
                 onClick={confirmTake}
               >
-                {pending.makerAuth !== undefined ? "Sign fill request" : "Confirm take"}
+                {pending.makerAuth !== undefined ? "Sign request" : "Confirm take"}
               </Button>
               {onPrefill ? (
                 <Button
@@ -740,7 +739,7 @@ export function OrderBookPanel({
           <div className="space-y-1 px-2 py-3 text-sm">
             <p className="text-destructive">Order discovery unavailable.</p>
             <p className="text-muted-foreground">
-              Existing swaps remain governed by their on-chain HTLCs and can still settle or refund.
+              Swaps already started still complete or return funds through their contracts.
             </p>
           </div>
         ) : asks.length === 0 && bids.length === 0 ? (

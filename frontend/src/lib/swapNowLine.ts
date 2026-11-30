@@ -160,10 +160,10 @@ export const claimedByOther = (
   !ownClaimHashes.some((hash) => hash.toLowerCase() === claimTxHash.toLowerCase());
 
 export const CROSSED_CLAIM_NOTE =
-  "A claim sent by someone else (normally your maker) arrived first, so your own claim was not needed. Your wallet may list it as failed. It moves nothing and costs only its network fee.";
+  "Someone else (normally your maker) collected for you first, so your own request was not needed. Your wallet may list it as failed. It moves nothing and costs only the network fee.";
 
 export const HOLD_END_NOTE =
-  "If the claim has not arrived when the bar is full, the Claim button appears.";
+  "If your maker has not collected for you when the bar is full, the Collect button appears.";
 
 export const QRL_BLOCK_NOTE =
   "A new block arrives on the Quanta side about once a minute, so a wait of a minute or two is normal.";
@@ -212,7 +212,7 @@ export function nowLine(input: NowLineInput): NowLineResult {
       const timeout = input.legTimeout[leg];
       return timeout === undefined
         ? null
-        : `Your ${input.symbol[leg]} can be refunded here from ${new Date(timeout * 1000).toLocaleString()}.`;
+        : `You can take your ${input.symbol[leg]} back here from ${new Date(timeout * 1000).toLocaleString()}.`;
     })
     .filter((sentenceText): sentenceText is string => sentenceText !== null)
     .join(" ");
@@ -247,23 +247,29 @@ export function nowLine(input: NowLineInput): NowLineResult {
     const names = refundableLegs.map((leg) => input.symbol[leg]);
     return make(
       names.length === 1
-        ? `Your turn: refund your ${names[0]} leg below.`
-        : `Your turn: refund your ${names.join(" and ")} legs below.`,
+        ? `Your turn: take back your ${names[0]} below.`
+        : `Your turn: take back your ${names.join(" and ")} below.`,
       "turn",
     );
   }
 
   if (input.takerWalkedAway) {
     if (releasableLegs.length > 0) {
-      return make("The taker left before you assigned them. Release your escrow below.", "turn");
+      return make(
+        "The taker left before you named them as the receiver. Take your funds back below.",
+        "turn",
+      );
     }
     return input.ownLegsKnown
       ? make("The taker left before you locked. You can discard this swap below.", "wait")
-      : make("The taker left. Waiting to read the chain state of your leg.", "wait");
+      : make("The taker left. Checking the state of your lock.", "wait");
   }
 
   if (input.legRefunded) {
-    return make(join("A leg of this swap was refunded, so the swap will not complete."), "wait");
+    return make(
+      join("One side of this swap was taken back, so the swap will not complete."),
+      "wait",
+    );
   }
 
   const sentStep = input.pendingOwnStepIdx >= 0 ? steps[input.pendingOwnStepIdx] : undefined;
@@ -276,12 +282,12 @@ export function nowLine(input: NowLineInput): NowLineResult {
 
   if (input.holdingOwnStepIdx >= 0) {
     if (input.holdKind === "checking") {
-      return make("Checking whether your maker's claim is still on its way.", "wait");
+      return make("Checking whether your maker is still collecting for you.", "wait");
     }
     const minutes = Math.max(1, Math.ceil(input.holdLeftS / 60));
     const within = `within about ${minutes === 1 ? "a minute" : `${minutes} minutes`}`;
     return make(
-      `Your maker may submit this claim for you. If it has not arrived ${within}, the Claim button appears${input.holdKind === "auto" ? " and your wallet opens for it" : ""}.`,
+      `Your maker may collect for you. If that has not happened ${within}, the Collect button appears${input.holdKind === "auto" ? " and your wallet opens for it" : ""}.`,
       "wait",
     );
   }
@@ -307,14 +313,17 @@ export function nowLine(input: NowLineInput): NowLineResult {
     }
     if (windowClosed) {
       if (releasableLegs.length > 0) {
-        return make(`The time window for step ${n} has closed. Release your escrow below.`, "turn");
+        return make(
+          `The time window for step ${n} has closed. Take your funds back below.`,
+          "turn",
+        );
       }
       return make(
         join(`The time window for step ${n} has closed, so the swap will not complete.`),
         "wait",
       );
     }
-    return make(`Step ${n} is yours. Waiting to read the chain state it depends on.`, "wait");
+    return make(`Step ${n} is yours. Waiting for the network state it depends on.`, "wait");
   }
 
   if (open.awaitingDepth && view.pendingText !== null) {

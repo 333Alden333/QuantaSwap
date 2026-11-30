@@ -295,7 +295,7 @@ export const makePreflightedClaimSender =
           throw new Error("malformed simulation result");
         }
       } catch {
-        throw new Error("Ethereum claim preflight rejected; the secret was not submitted");
+        throw new Error("The check before collecting on Ethereum failed; the code was not sent");
       }
       // Claims fail closed on estimation: a claim sent without the credit
       // reserve can revert after the preimage check on a token that needs
@@ -310,7 +310,9 @@ export const makePreflightedClaimSender =
           value: valueWei,
         });
       } catch {
-        throw new Error("Ethereum claim gas estimation failed; the secret was not submitted");
+        throw new Error(
+          "The fee estimate for collecting on Ethereum failed; the code was not sent",
+        );
       }
       await guard?.();
       let broadcast = false;
@@ -328,7 +330,7 @@ export const makePreflightedClaimSender =
         throw claimSendFailure(
           err,
           broadcast,
-          "Ethereum claim submission failed; check chain state before retrying",
+          "Collecting on Ethereum failed; check the network state before trying again",
         );
       }
       return;
@@ -349,7 +351,7 @@ export const makePreflightedClaimSender =
       if (typeof result !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(result))
         throw new Error("Invalid QRL simulation result");
     } catch {
-      throw new Error("QRL claim preflight rejected; the secret was not submitted");
+      throw new Error("The check before collecting on QRL 2.0 failed; the code was not sent");
     }
 
     // Claims fail closed if strict estimation is unavailable, on both
@@ -361,7 +363,7 @@ export const makePreflightedClaimSender =
     try {
       gasLimit = await estimateQrlSettlementGas(callTx);
     } catch {
-      throw new Error("QRL claim gas estimation failed; the secret was not submitted");
+      throw new Error("The fee estimate for collecting on QRL 2.0 failed; the code was not sent");
     }
     const sendTx = qrlSettlementTx(h.qrlAccount, data, valueWei, h.qrlTransport, gasLimit);
     // The network recheck runs before the cutoff guard, so nothing
@@ -376,7 +378,7 @@ export const makePreflightedClaimSender =
       throw claimSendFailure(
         err,
         false,
-        "QRL claim submission failed; check chain state before retrying",
+        "Collecting on QRL 2.0 failed; check the network state before trying again",
       );
     }
   };
