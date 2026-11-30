@@ -125,7 +125,9 @@ describe("swap progress line", () => {
     expect(line.getAttribute("role")).toBe("status");
     expect(line.getAttribute("aria-live")).toBe("polite");
     expect(line.textContent).not.toContain("Nothing to do");
-    expect(line.textContent).toContain("Waiting for the maker to claim and reveal the secret");
+    expect(line.textContent).toContain(
+      "Waiting for the maker to collect the Quanta and reveal the code",
+    );
     expect(line.textContent).toContain("reopen this swap link later");
   });
 
@@ -135,7 +137,7 @@ describe("swap progress line", () => {
     state.reveal = true;
     renderFlow("taker");
     await waitFor(() =>
-      expect(screen.getByTestId("swap-now").textContent).toMatch(/^Your turn: Claim/),
+      expect(screen.getByTestId("swap-now").textContent).toMatch(/^Your turn: Collect/),
     );
   });
 
@@ -152,7 +154,7 @@ describe("swap progress line", () => {
     legStatus.eth = 2;
     legStatus.qrl = 2;
     renderFlow("taker");
-    await waitFor(() => expect(screen.getByText(/Atomic swap complete/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/The swap is complete/)).toBeTruthy());
     expect(screen.queryByTestId("swap-now")).toBeNull();
   });
 
@@ -162,10 +164,10 @@ describe("swap progress line", () => {
     state.leakPreimage = true;
     state.reveal = true;
     renderFlow("taker");
-    const button = await screen.findByRole("button", { name: /^Claim/ });
+    const button = await screen.findByRole("button", { name: /^Collect/ });
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(screen.queryAllByTestId("step-later")).toHaveLength(0);
-    expect(screen.getByTestId("swap-now").textContent).toMatch(/^Your turn: Claim/);
+    expect(screen.getByTestId("swap-now").textContent).toMatch(/^Your turn: Collect/);
   });
 
   it("asks for the refund when an own leg is past its timeout", async () => {
@@ -174,16 +176,16 @@ describe("swap progress line", () => {
     legTimeoutIn.qrl = -10;
     renderFlow("taker");
     const line = await screen.findByTestId("swap-now");
-    expect(line.textContent).toMatch(/^Your turn: refund your .+ leg below\.$/);
+    expect(line.textContent).toMatch(/^Your turn: take back your .+ below\.$/);
   });
 
   it("says the swap will not complete when a leg was refunded and nothing is refundable", async () => {
     legStatus.eth = 3;
     legStatus.qrl = 0;
     renderFlow("taker");
-    await waitFor(() => expect(screen.getAllByText("refunded").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText("taken back").length).toBeGreaterThan(0));
     expect(screen.getByTestId("swap-now").textContent).toMatch(
-      /^A leg of this swap was refunded, so the swap will not complete\./,
+      /^One side of this swap was taken back, so the swap will not complete\./,
     );
   });
 

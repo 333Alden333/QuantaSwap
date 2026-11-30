@@ -72,14 +72,14 @@ export function AwaitHashlock({ swap, onReady, onAbort }: Props) {
             : null;
         if (signedRecovery !== null) {
           if (order.status === "open" && now > signedRecovery.intent.auth.expiresAt + 10) {
-            onAbort("The signed fill request expired before the maker selected it.");
+            onAbort("Your request expired before the maker picked it.");
             return;
           }
           try {
             const verified = verifyTakerFill(order, signedRecovery, { now });
             if (verified === null) {
               if (order.status === "locking") {
-                onAbort("The order entered locking without a complete FillV1. Funding is blocked.");
+                onAbort("The match is incomplete. Locking is blocked.");
               }
               return;
             }
@@ -97,7 +97,7 @@ export function AwaitHashlock({ swap, onReady, onAbort }: Props) {
             onAbort(
               err instanceof Error
                 ? err.message
-                : "The maker FillV1 could not be verified. Funding is blocked.",
+                : "The maker's match could not be verified. Locking is blocked.",
             );
           }
           return;
@@ -107,7 +107,7 @@ export function AwaitHashlock({ swap, onReady, onAbort }: Props) {
         try {
           announced = announcedOrderTerms(swap, order, now);
         } catch {
-          onAbort("The maker announced unsafe swap parameters. Nothing was at risk.");
+          onAbort("The maker announced unsafe terms. Nothing was at risk.");
           return;
         }
         const updated: ActiveSwap = {
@@ -170,17 +170,17 @@ export function AwaitHashlock({ swap, onReady, onAbort }: Props) {
         </p>
         <p className="text-sm text-muted-foreground">
           {swap.intent !== undefined
-            ? "Waiting for the maker to select a request and publish FillV1. This browser verifies the maker signature, exact request, hashlock, timelocks, and response deadline before funding is enabled."
-            : "Waiting for the maker to publish the hashlock and lock their leg. No funds move from your side until you verify their lock on-chain in the next step."}
+            ? "Waiting for the maker to pick your request and match you. Before you can lock anything, this browser checks the maker's signature, your request and the deadlines."
+            : "Waiting for the maker to lock their funds. Nothing moves from your side until the app has checked their lock in the next step."}
         </p>
         {error ? <p className="text-sm text-amber-400">{error}</p> : null}
         <Button variant="outline" size="sm" onClick={() => onAbort(null)}>
-          Walk away
+          Leave
         </Button>
         <p className="text-xs text-muted-foreground">
           {swap.intent !== undefined
-            ? "Walking away publishes the release secret for this request or terminal fill. A signed OrderV1 never reopens; the maker can publish a fresh order."
-            : "Walking away returns this order to the book. If the maker locks in the same moment, it still counts as one of your daily takes."}
+            ? "Leaving ends this match for good. The maker can post a new order."
+            : "Leaving returns this order to the book. If the maker locks in the same moment, it still counts as one of your daily takes."}
         </p>
       </CardContent>
     </Card>

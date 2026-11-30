@@ -109,20 +109,28 @@ const CLAIM_HOLD_S: Record<LegKey, number> = { qrl: 180, eth: 90 };
 const PENDING_TX_WAIT_S = 180;
 
 const statusName = ["none", "open", "claimed", "refunded"] as const;
+const statusLabel: Record<(typeof statusName)[number], string> = {
+  none: "not locked",
+  open: "locked",
+  claimed: "collected",
+  refunded: "taken back",
+};
 
 // With confirmations 0 (testnet speed, see config.ts) there is no depth
 // wait to describe; the pending state only shows while the confirmed
 // snapshot catches up to the latest leg read.
+const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 const depthWait = (confirmations: number): string =>
   confirmations > 0
-    ? `waiting for ${confirmations}-block confirmation depth`
-    : "confirming it at the chain head";
+    ? `waiting for ${confirmations} more blocks so it cannot be undone`
+    : "confirming it on the network";
 
 function StatusPill({ state }: { state: LegState | undefined }) {
   const name = (state ? statusName[state.status] : undefined) ?? "none";
   return (
     <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", pillStyles[name])}>
-      {state ? name : "…"}
+      {state ? statusLabel[name] : "…"}
     </span>
   );
 }
@@ -563,9 +571,9 @@ export function SwapFlow({
       swap.fill === undefined ||
       swap.fillDigest === undefined
     ) {
-      signedFillIssue = "Checking the signed FillV1 before funding.";
+      signedFillIssue = "Checking the maker's match before you lock anything.";
     } else if (order.released === true) {
-      signedFillIssue = "This signed fill was released. Funding is blocked.";
+      signedFillIssue = "The taker backed out of this match. Locking is blocked.";
     } else {
       try {
         const verified = verifyTakerFill(
@@ -582,17 +590,18 @@ export function SwapFlow({
           verified.digest !== swap.fillDigest ||
           verified.signed.fill.hashlock !== swap.fill.fill.hashlock
         ) {
-          signedFillIssue = "The live FillV1 no longer matches local recovery data.";
+          signedFillIssue =
+            "The match on the order book no longer fits the copy saved in this browser.";
         }
       } catch (err) {
-        signedFillIssue = err instanceof Error ? err.message : "FillV1 verification failed.";
+        signedFillIssue = err instanceof Error ? err.message : "The match could not be verified.";
       }
     }
   }
   const requireBoundTerms = () => {
     if (!termsBound) {
       throw new Error(
-        "This swap predates local term binding. Only refund or release recovery is allowed.",
+        "This swap was saved by an older version of the app. You can only take your funds back.",
       );
     }
   };
@@ -662,7 +671,9 @@ export function SwapFlow({
           fresh.status === SwapStatus.Open &&
           claimCutoffBlocked(fresh.timeout, Math.floor(Date.now() / 1000), CLAIM_MARGIN_S)
         ) {
-          throw new Error(`The ${legByKey(leg).name} claim was abandoned: ${CLAIM_CUTOFF_ISSUE}.`);
+          throw new Error(
+            `Collecting on ${legByKey(leg).name} was stopped: ${CLAIM_CUTOFF_ISSUE}.`,
+          );
         }
       };
       try {
@@ -734,8 +745,6 @@ export function SwapFlow({
   const actionKey = (key: StepModel["key"], leg: LegKey): string =>
     `${key.startsWith("lock") ? "lock" : key.startsWith("assign") ? "assign" : "claim"}-${leg}`;
 
-  const who = (ownStep: boolean) => (ownStep ? "You" : "The counterparty");
-
   // Presentation for each machine step: copy, action wiring, pending text.
   const initiatorRefundAt = iState?.timeout ?? initiatorTimeout;
 
@@ -754,43 +763,61 @@ export function SwapFlow({
   > = {
     "lock-initiator": {
       title: `Lock ${iPlan.symbol} on ${iCfg.name}`,
-      desc: `${who(steps[0].own)} (initiator) escrow${steps[0].own ? "" : "s"} ${fmtLeg(iPlan)} under the hashlock${iLeg === "eth" && ethAsset.address !== null ? ", approving the HTLC for the exact amount first" : ""}. Refundable after ${new Date(initiatorRefundAt * 1000).toLocaleTimeString()}.`,
+      desc: steps[0].own
+        ? `You lock ${fmtLeg(iPlan)} in the swap contract${iLeg === "eth" && ethAsset.address !== null ? ". Your wallet first asks you to allow the contract to use exactly that amount" : ""}. If the swap does not complete, you can take it back after ${new Date(initiatorRefundAt * 1000).toLocaleTimeString()}.`
+        : `The other side locks ${fmtLeg(iPlan)} for you in the swap contract. If the swap does not complete, they can take it back after ${new Date(initiatorRefundAt * 1000).toLocaleTimeString()}.`,
       label: `Lock ${iPlan.symbol}`,
       action: () => lockLeg(iLeg),
       pendingText: null,
-      waitingText: `The maker published the hashlock and is broadcasting their lock on ${iCfg.name}; blocks there confirm in about a minute.`,
+      waitingText: `The maker is locking their ${iPlan.symbol} in the swap contract on ${iCfg.name}. Blocks there confirm in about a minute.`,
     },
     "assign-initiator": {
-      title: `Assign the taker on ${iCfg.name}`,
-      desc: `${who(steps[0].own)} pre-funded ${fmtLeg(iPlan)} at post time; ${steps[0].own ? "you now fix" : "they now fix"} the taker as its recipient with a one-time on-chain assignment. Until that lands, the escrow stays releasable on demand.`,
-      label: "Assign taker",
+      title: steps[0].own
+        ? "Name the taker as the receiver"
+        : "The maker names you as the receiver",
+      desc: steps[0].own
+        ? `You locked ${fmtLeg(iPlan)} when posting the order. Now you name the taker as the receiver. Until you do, you can take your ${iPlan.symbol} back at any time.`
+        : `The maker locked ${fmtLeg(iPlan)} when posting the order and now names you as the receiver. Until they do, they can take it back at any time.`,
+      label: "Name the taker",
       action: () => assignLeg(iLeg),
-      pendingText: `Assignment detected on ${iCfg.name}; ${depthWait(iCfg.confirmations)} before it is safe to respond.`,
-      waitingText: "Waiting for the maker to assign your address to the pre-funded escrow…",
+      pendingText: `The maker named you as the receiver on ${iCfg.name}. ${capitalize(depthWait(iCfg.confirmations))}, then you can lock.`,
+      waitingText: `Waiting for the maker to name you as the receiver of their locked ${iPlan.symbol}…`,
     },
     "lock-responder": {
       title: `Lock ${rPlan.symbol} on ${rCfg.name}`,
-      desc: `${who(steps[1].own)} (responder) verif${steps[1].own ? "y" : "ies"} the initiator lock on-chain, then escrow${steps[1].own ? "" : "s"} ${fmtLeg(rPlan)} under the same hashlock with the shorter timeout${rLeg === "eth" && ethAsset.address !== null ? ", approving the HTLC for the exact amount first" : ""}.`,
+      desc: steps[1].own
+        ? `The app checks that their ${iPlan.symbol} are really locked. Then you lock ${fmtLeg(rPlan)} for them. If the swap does not complete, you get yours back first.${rLeg === "eth" && ethAsset.address !== null ? " Your wallet first asks you to allow the swap contract to use exactly that amount." : ""}`
+        : `The other side checks that your ${iPlan.symbol} is really locked. Then they lock ${fmtLeg(rPlan)} for you. If the swap does not complete, they get theirs back first.`,
       label: `Lock ${rPlan.symbol}`,
       action: () => lockLeg(rLeg),
-      pendingText: `Initiator lock detected on ${iCfg.name}; ${depthWait(iCfg.confirmations)} before it is safe to respond.`,
-      waitingText: "Waiting for the taker to lock their leg…",
+      pendingText: `Their lock is on ${iCfg.name}. ${capitalize(depthWait(iCfg.confirmations))}, then you can lock.`,
+      waitingText: `Waiting for the taker to lock their ${rPlan.symbol}…`,
     },
     "claim-responder": {
-      title: `Claim ${rPlan.symbol} (reveals the secret)`,
-      desc: `${who(steps[2].own)} (initiator) claim${steps[2].own ? "" : "s"} the responder leg. The preimage becomes public on-chain; from here the swap can only complete.`,
-      label: `Claim ${rPlan.symbol}`,
+      title: steps[2].own
+        ? `You collect the ${rPlan.symbol}`
+        : `The other side collects the ${rPlan.symbol}`,
+      desc: steps[2].own
+        ? `You collect the ${rPlan.symbol}. Doing that reveals the code that lets the other side collect the ${iPlan.symbol}. From here the swap can only complete.`
+        : `The other side collects your ${rPlan.symbol}. Doing that reveals the code that lets you collect your ${iPlan.symbol}. From here the swap can only complete.`,
+      label: `Collect ${rPlan.symbol}`,
       action: () => swap.preimage && claimLeg(rLeg, swap.preimage),
-      pendingText: `Responder lock detected on ${rCfg.name}; ${depthWait(rCfg.confirmations)} before the secret is safe to reveal.`,
-      waitingText: "Waiting for the maker to claim and reveal the secret…",
+      pendingText: `Their lock is on ${rCfg.name}. ${capitalize(depthWait(rCfg.confirmations))}, then it is safe to reveal the code.`,
+      waitingText: `Waiting for the maker to collect the ${rPlan.symbol} and reveal the code…`,
     },
     "claim-initiator": {
-      title: `Claim ${iPlan.symbol} with the revealed secret`,
-      desc: `${who(steps[3].own)} read${steps[3].own ? "" : "s"} the now-public preimage from the other chain and claim${steps[3].own ? "" : "s"} the initiator leg. No trust required at any point.${steps[3].own && swap.role === "taker" ? " Your maker may submit this claim for you at its own gas cost; it can only pay your address." : ""}`,
-      label: `Claim ${iPlan.symbol}`,
+      title: steps[3].own
+        ? `You collect your ${iPlan.symbol}`
+        : `The other side collects the ${iPlan.symbol}`,
+      desc: steps[3].own
+        ? swap.role === "taker"
+          ? `You collect your ${iPlan.symbol} with that code. The maker may do this for you and pay the fee; it can only pay out to your address.`
+          : `You collect the ${iPlan.symbol} with that code.`
+        : `The other side collects the ${iPlan.symbol} with that code.`,
+      label: `Collect ${iPlan.symbol}`,
       action: () => revealedPreimage && claimLeg(iLeg, revealedPreimage),
       pendingText: null,
-      waitingText: "Waiting for the taker to claim…",
+      waitingText: `Waiting for the taker to collect their ${iPlan.symbol}…`,
     },
   };
 
@@ -1048,11 +1075,15 @@ export function SwapFlow({
         </div>
         <div className="space-y-1.5 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
-            <span>{iCfg.name} leg</span>
+            <span>
+              {iPlan.symbol} on {iCfg.name}
+            </span>
             <StatusPill state={iState} />
           </div>
           <div className="flex items-center gap-2">
-            <span>{rCfg.name} leg</span>
+            <span>
+              {rPlan.symbol} on {rCfg.name}
+            </span>
             <StatusPill state={rState} />
           </div>
         </div>
@@ -1060,9 +1091,9 @@ export function SwapFlow({
       <CardContent className="space-y-1">
         {!termsBound ? (
           <p className="mb-3 rounded-md border border-amber-400/40 bg-amber-400/10 p-3 text-xs text-amber-400">
-            This saved swap predates local term binding. New locks, assignments, and
-            secret-revealing claims are disabled. Keep this record for refund, release, or a taker's
-            public-secret claim recovery.
+            This swap was saved by an older version of the app. New locks and collecting are
+            switched off. Keep it to take your funds back, or to collect your Quanta once the code
+            is public.
           </p>
         ) : null}
         {showFillIssue ? (
@@ -1079,14 +1110,14 @@ export function SwapFlow({
             className="mb-3 rounded-md border border-amber-400/40 bg-amber-400/10 p-3 text-center text-sm font-semibold text-amber-400"
             data-testid="swap-outcome"
           >
-            Atomic swap complete on both chains, with a payout still to collect below
+            The swap is complete. One payout is still to collect below.
           </div>
         ) : outcome === "confirmed" ? (
           <div
             className="mb-3 rounded-md border border-success/40 bg-success/10 p-3 text-center text-sm font-semibold text-success"
             data-testid="swap-outcome"
           >
-            Atomic swap complete on both chains
+            The swap is complete. Both sides have been paid.
           </div>
         ) : outcome === "unread" ? (
           // Terminal on chain, payout still unread. Under HTLCv3 that is a
@@ -1095,7 +1126,7 @@ export function SwapFlow({
             className="mb-3 rounded-md border border-border bg-muted/30 p-3 text-center text-sm font-medium text-muted-foreground"
             data-testid="swap-outcome"
           >
-            Both legs are settled on chain. Confirming the payouts actually landed…
+            Both sides are settled. Checking that the payouts arrived…
           </div>
         ) : null}
 
@@ -1198,8 +1229,8 @@ export function SwapFlow({
                       ? // The margin closes the claim well before the timeout,
                         // so say plainly what happens next and when, or this
                         // reads as a dead end with funds inside.
-                        `Not safe to proceed: ${step.issue}. Claiming this close to the deadline risks publishing the secret into a claim that reverts. The escrow refunds to its initiator from ${new Date(initiatorRefundAt * 1000).toLocaleString()}, and the Refund button appears here then.`
-                      : `Not safe to proceed: the counterparty lock failed verification, ${step.issue}.`}
+                        `Not safe to continue: ${step.issue}. Collecting this close to the deadline could reveal the code without you being paid. The side that locked can take its funds back from ${new Date(initiatorRefundAt * 1000).toLocaleString()}, and the take-back button appears here then.`
+                      : `Not safe to continue: their lock does not check out (${step.issue}).`}
                   </p>
                 ) : null}
                 {!step.done &&
@@ -1244,8 +1275,8 @@ export function SwapFlow({
                       takerWalkedAway ? (
                         <p className="text-xs text-amber-400">
                           {step.key === "assign-initiator"
-                            ? "The taker walked away. Do not assign (it would commit your escrow to them until the timeout); release your escrow below."
-                            : "The taker walked away before you locked. Do not lock; discard this swap below."}
+                            ? "The taker left. Do not name them as the receiver: your funds would stay locked for them until the time runs out. Take your funds back below."
+                            : "The taker left before you locked. Do not lock. You can discard this swap below."}
                         </p>
                       ) : null}
                       {holdWin !== undefined &&
@@ -1254,13 +1285,13 @@ export function SwapFlow({
                         holdWin.checking ? (
                           <WaitMeter
                             testId="claim-hold"
-                            label="Checking for your maker's claim"
+                            label="Checking whether your maker collected for you"
                             elapsedS={nowS - holdWin.startS}
                           />
                         ) : (
                           <WaitMeter
                             testId="claim-hold"
-                            label="Waiting for your maker's claim"
+                            label="Waiting for your maker to collect for you"
                             elapsedS={Math.max(
                               0,
                               Math.min(holdWin.endS - holdWin.startS, nowS - holdWin.startS),
@@ -1326,13 +1357,12 @@ export function SwapFlow({
 
         {unverifiedDeliveryPolicyLegs().length > 0 ? (
           <p className="mt-3 rounded-md border border-amber-400/40 bg-amber-400/10 p-3 text-xs text-amber-400">
-            The delivery gas policy could not be read from the{" "}
+            The app could not read the fee setting of the swap contract on the{" "}
             {unverifiedDeliveryPolicyLegs()
               .map((leg) => legByKey(leg).name)
               .join(" and ")}{" "}
-            HTLC, so the settlement gas buffer is unconfirmed against the deployed contract.
-            Settlements still carry it, and the next one retries the check. A payout may defer into
-            a credit, which this page will show.
+            network. Payouts still carry the extra fee, and the next one tries the check again. If a
+            payout cannot be delivered, it waits for you, and this page shows it.
           </p>
         ) : null}
 
@@ -1344,9 +1374,8 @@ export function SwapFlow({
             <div className="space-y-1">
               <h3 className="text-sm font-medium text-amber-400">Deferred payout</h3>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                A settled leg could not deliver its payout, so the HTLC is holding the amount as a
-                credit for the address it was owed to. The swap is final either way: the credit is
-                fully backed and nobody else can redirect it.
+                A payout could not be delivered, so the swap contract is holding the amount for the
+                address it was owed to. The swap is final. Nobody else can redirect this amount.
               </p>
             </div>
             {creditList.map((view) => {
@@ -1370,7 +1399,7 @@ export function SwapFlow({
                       <dt className="inline text-muted-foreground">Owed to: </dt>
                       <dd className="inline">
                         <AddressFingerprint address={view.account} />
-                        {view.own ? " (you)" : " (the counterparty)"}
+                        {view.own ? " (you)" : " (the other side)"}
                       </dd>
                     </div>
                     {view.otherSwaps > 0n ? (
@@ -1380,7 +1409,7 @@ export function SwapFlow({
                         </dt>
                         <dd className="inline">
                           {view.otherSwapsDisplay} from other swaps. Moving this credit moves the
-                          whole balance, because the contract keeps one ledger per address and
+                          whole balance, because the contract keeps one balance per address and
                           asset.
                         </dd>
                       </div>
@@ -1388,7 +1417,7 @@ export function SwapFlow({
                   </dl>
                   {creditExit(view, connectedOn(view.leg)) === "connect" ? (
                     <p className="text-xs text-amber-400">
-                      Connect a wallet on {legByKey(view.leg).name} to move this credit. Anyone can
+                      Connect a wallet on {legByKey(view.leg).name} to move this amount. Anyone can
                       pay it to the address that owns it, and only that address can send it
                       somewhere else.
                     </p>
@@ -1422,19 +1451,19 @@ export function SwapFlow({
                         {busy === `credit-${key}` ? "Waiting for wallet…" : "Withdraw"}
                       </Button>
                       <p className="text-xs text-muted-foreground">
-                        Only you can move this credit, and you choose where it lands. Leave the
-                        field empty to pay your own address.
+                        Only you can move this amount, and you choose where it goes. Leave the field
+                        empty to pay your own address.
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-1.5">
                       <Button size="sm" disabled={busy !== null} onClick={() => pushCredit(view)}>
-                        {busy === `credit-${key}` ? "Waiting for wallet…" : "Push to recipient"}
+                        {busy === `credit-${key}` ? "Waiting for wallet…" : "Send to its owner"}
                       </Button>
                       <p className="text-xs text-muted-foreground">
                         {view.own
-                          ? "This credit is yours, and only the wallet holding it can choose where it goes. Connect that wallet to pick a destination, or push it now to pay that address from here."
-                          : "This pays their own address at your gas cost. It takes no destination, so it cannot send their credit anywhere else."}
+                          ? "This amount is yours, and only the wallet holding it can choose where it goes. Connect that wallet to pick a destination, or send it now to pay that address from here."
+                          : "This pays their own address and you pay the network fee. It takes no destination, so it cannot send their funds anywhere else."}
                       </p>
                     </div>
                   )}
@@ -1456,7 +1485,7 @@ export function SwapFlow({
               >
                 {busy === `refund-${leg}`
                   ? "Waiting for wallet…"
-                  : `Refund ${legPlan[leg].symbol} leg`}
+                  : `Take back your ${legPlan[leg].symbol}`}
               </Button>
             ))}
           </div>
@@ -1475,13 +1504,13 @@ export function SwapFlow({
                 >
                   {busy === `release-${leg}`
                     ? "Waiting for wallet…"
-                    : `Release ${legPlan[leg].symbol} escrow`}
+                    : `Take back your ${legPlan[leg].symbol}`}
                 </Button>
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              Your pre-funded escrow is still unassigned: releasing returns it to your wallet
-              immediately and abandons this swap.
+              Your funds are locked and nobody is named as the receiver yet. Taking them back
+              returns them to your wallet at once and ends this swap.
             </p>
           </div>
         ) : null}
@@ -1498,10 +1527,10 @@ export function SwapFlow({
               className="h-auto p-0"
               onClick={() => setShowSecret((v) => !v)}
             >
-              {showSecret ? "Hide secret" : "Reveal secret (stays in this browser)"}
+              {showSecret ? "Hide the code" : "Show the code (stays in this browser)"}
             </Button>
           ) : (
-            <span className="text-xs text-muted-foreground">The secret stays with the maker</span>
+            <span className="text-xs text-muted-foreground">The maker holds the code</span>
           )}
           {complete ? (
             <Button variant="link" size="sm" className="h-auto p-0" onClick={onDiscard}>
@@ -1509,16 +1538,16 @@ export function SwapFlow({
             </Button>
           ) : ownLockedLegs.length > 0 ? (
             <span className="max-w-[60%] text-right text-xs text-amber-400">
-              Your {ownLockedLegs.map((leg) => legPlan[leg].symbol).join(" and ")} is locked
-              on-chain.{" "}
+              Your {ownLockedLegs.map((leg) => legPlan[leg].symbol).join(" and ")} is locked in the
+              swap contract.{" "}
               {releasableLegs.length > 0
-                ? "Release it below before discarding: discarding deletes the hashlock the escrow needs."
-                : "Refund it below once the timeout opens before discarding: discarding now deletes the hashlock this swap needs to refund."}
+                ? "Take it back below before discarding: discarding deletes the code needed to take it back."
+                : "Take it back below once the waiting time ends, before discarding: discarding now deletes the code needed to take it back."}
             </span>
           ) : prelockChainUnknown ? (
             <span className="max-w-[60%] text-right text-xs text-amber-400">
-              Checking your pre-funded escrow on-chain before allowing discard. If your funds are
-              still locked, a Release button appears here.
+              Checking whether your funds are still locked before you can discard. If they are, a
+              take-back button appears here.
             </span>
           ) : takerPayoutOpen ? (
             <span className="max-w-[60%] text-right text-xs text-muted-foreground">
@@ -1543,7 +1572,9 @@ export function SwapFlow({
           )}
         </div>
         {showSecret && swap.preimage ? (
-          <p className="font-data text-xs break-all text-muted-foreground">{swap.preimage}</p>
+          <p className="text-xs break-all text-muted-foreground">
+            The code that releases the funds: <span className="font-data">{swap.preimage}</span>
+          </p>
         ) : null}
       </CardContent>
     </Card>

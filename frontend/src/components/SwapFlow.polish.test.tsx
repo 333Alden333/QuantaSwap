@@ -221,9 +221,11 @@ describe("swap screen polish", () => {
     legStatus.qrl = 1;
     renderFlow("taker");
     const line = await screen.findByTestId("swap-now");
-    expect(line.textContent).toContain("Waiting for the maker to claim and reveal the secret");
+    expect(line.textContent).toContain(
+      "Waiting for the maker to collect the Quanta and reveal the code",
+    );
     expect(
-      screen.getAllByText(/Waiting for the maker to claim and reveal the secret/),
+      screen.getAllByText(/Waiting for the maker to collect the Quanta and reveal the code/),
     ).toHaveLength(1);
   });
 
@@ -284,14 +286,14 @@ describe("swap screen polish", () => {
   it("lays the leg header out as one row per leg", async () => {
     renderFlow("taker");
     await screen.findByText("Swap in progress");
-    const rows = screen.getAllByText(/ leg$/).map((el) => el.parentElement);
+    const rows = screen.getAllByText(/^(ETH|Quanta) on /).map((el) => el.parentElement);
     expect(rows).toHaveLength(2);
     expect(rows[0]).not.toBe(rows[1]);
     expect(rows[0]?.textContent).not.toContain("·");
     expect(rows[1]?.textContent).not.toContain("·");
   });
 
-  const BANNER = /Checking the signed FillV1 before funding/;
+  const BANNER = /Checking the maker's match before you lock anything/;
 
   it("shows the fill banner while the step it gates is open", async () => {
     legStatus.eth = 1;
@@ -312,7 +314,7 @@ describe("swap screen polish", () => {
     legStatus.eth = 2;
     legStatus.qrl = 2;
     renderFlow("taker", true);
-    await waitFor(() => expect(screen.getByText(/Atomic swap complete/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/The swap is complete/)).toBeTruthy());
     expect(screen.queryByText(BANNER)).toBeNull();
   });
 
@@ -321,7 +323,7 @@ describe("swap screen polish", () => {
     legStatus.qrl = 1;
     orderState.order = RELEASED_ORDER;
     renderFlow("taker", true);
-    expect(await screen.findByText(/This signed fill was released/)).toBeTruthy();
+    expect(await screen.findByText(/The taker backed out of this match/)).toBeTruthy();
   });
 
   it("shows no pending link on a done step without a mined event", async () => {

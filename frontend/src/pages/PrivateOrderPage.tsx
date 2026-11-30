@@ -291,7 +291,7 @@ export function PrivateOrderPage({ eth, qrl, swap, setSwap }: Props) {
       return (
         <p className="text-sm text-muted-foreground">
           This private order does not exist, was cancelled or taken, or the link is incomplete. Ask
-          your counterparty for a fresh link.
+          the other side for a fresh link.
         </p>
       );
     }
@@ -308,7 +308,7 @@ export function PrivateOrderPage({ eth, qrl, swap, setSwap }: Props) {
     if (order.status !== "open") {
       return (
         <p className="text-sm text-muted-foreground">
-          This order is no longer open ({order.status}). Ask your counterparty to post a new one.
+          This order is no longer open ({order.status}). Ask the other side to post a new one.
         </p>
       );
     }
@@ -368,7 +368,7 @@ export function PrivateOrderPage({ eth, qrl, swap, setSwap }: Props) {
           ) : null}
           {order.prelocked === true ? (
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Pre-funded escrow</span>
+              <span className="text-muted-foreground">Maker&apos;s locked funds</span>
               <span
                 className={
                   escrow === null || escrow.status === "checking"
@@ -381,12 +381,12 @@ export function PrivateOrderPage({ eth, qrl, swap, setSwap }: Props) {
                 }
               >
                 {escrow === null || escrow.status === "checking"
-                  ? "verifying…"
+                  ? "checking…"
                   : escrow.issue !== null
                     ? "check failed"
                     : escrow.status === "unverified"
                       ? "unverified"
-                      : "verified on-chain"}
+                      : "checked"}
               </span>
             </div>
           ) : null}
@@ -404,19 +404,19 @@ export function PrivateOrderPage({ eth, qrl, swap, setSwap }: Props) {
               }
             >
               {proof === "valid"
-                ? "ML-DSA-87 verified"
+                ? "signature checked"
                 : proof === "invalid"
                   ? "invalid or expired"
                   : proof === "legacy"
-                    ? "legacy unsigned"
-                    : "verifying…"}
+                    ? "older unsigned order"
+                    : "checking…"}
             </span>
           </div>
         </div>
         {order.prelocked === true && escrow?.issue ? (
           <p className="text-xs text-destructive">
-            The escrow this order claims does not check out on-chain: {escrow.issue}. Do not take
-            it; ask your counterparty to relist.
+            The funds this order says are locked do not check out: {escrow.issue}. Do not take it;
+            ask the other side to post the order again.
           </p>
         ) : null}
         {order.makerSeen === false ? (
@@ -446,20 +446,21 @@ export function PrivateOrderPage({ eth, qrl, swap, setSwap }: Props) {
                 ? "Requesting…"
                 : "Taking…"
               : order.makerAuth !== undefined
-                ? "Sign fill request"
+                ? "Sign request"
                 : "Take this swap"}
         </Button>
         {order.makerAuth !== undefined && signingScheme === null ? (
           <p className="text-xs text-amber-400">
-            Connect MyQRLWallet Extension or the MyQRLWallet web wallet for portable V2 orders.
+            Connect MyQRLWallet Extension or the MyQRLWallet web wallet for orders with a maker
+            signature.
           </p>
         ) : null}
         <p className="text-xs leading-relaxed text-muted-foreground">
           {order.makerAuth !== undefined
-            ? "Your signed request holds no funds. The maker must publish a valid FillV2 before its response deadline; your browser verifies it before enabling any lock."
+            ? "Your signed request holds no funds. The maker must match you before the deadline. Your browser checks the match before you can lock anything."
             : order.prelocked === true
-              ? "Taking holds no funds yet: the maker's escrow is already on-chain, they assign you as its recipient, you verify that on-chain, then lock yours. The HTLCs settle the swap atomically or refund after the timelocks."
-              : "Taking holds no funds yet: the maker locks first, you verify their lock on-chain, then lock yours. The HTLCs settle the swap atomically or refund after the timelocks."}
+              ? "Taking holds no funds yet. The maker's funds are already locked. They name you as the receiver, the app checks that, then you lock yours. Neither side has to trust the other: the contract pays out, or each side gets its own funds back after the time runs out."
+              : "Taking holds no funds yet. The maker locks first, the app checks their lock, then you lock yours. Neither side has to trust the other: the contract pays out, or each side gets its own funds back after the time runs out."}
         </p>
       </div>
     );

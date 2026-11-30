@@ -58,7 +58,7 @@ export function NetworkPanel() {
           target="_blank"
           rel="noreferrer"
           title={leg.htlc}
-          aria-label={`View ${leg.name} HTLC ${leg.htlc} on explorer`}
+          aria-label={`View the ${leg.name} swap contract ${leg.htlc} on the explorer`}
           className="whitespace-nowrap text-blue-accent hover:underline"
         >
           {leg.key === "qrl" ? compactQrlAddr(leg.htlc) : <AddressFingerprint address={leg.htlc} />}

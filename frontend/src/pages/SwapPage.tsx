@@ -46,7 +46,8 @@ export function SwapPage({ eth, qrl, swap, setSwap }: Props) {
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-muted-foreground">
           Swap between Ethereum and QRL directly from your own wallets. Post an order or take one;
-          hashed timelock contracts on both chains settle every swap atomically or refund.
+          swap contracts on both networks make every swap complete on both sides, or give each side
+          its own funds back.
         </p>
       </section>
 

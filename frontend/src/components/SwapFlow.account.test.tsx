@@ -255,7 +255,7 @@ const scenarios: Scenario[] = [
     direction: "eth->qrl",
     role: "maker",
     prelocked: true,
-    button: /^Assign/,
+    button: /^Name the taker/,
     own: MAKER,
     wrong: { eth: TAKER_ETH, qrl: MAKER_QRL },
     leg: "eth",
@@ -270,7 +270,7 @@ const scenarios: Scenario[] = [
     direction: "qrl->eth",
     role: "maker",
     prelocked: true,
-    button: /^Assign/,
+    button: /^Name the taker/,
     own: MAKER,
     wrong: { eth: MAKER_ETH, qrl: TAKER_QRL },
     leg: "qrl",
@@ -337,7 +337,7 @@ describe("what the guard leaves alone", () => {
     legStatus.qrl = 1;
     render(ui("maker", { eth: MAKER_ETH, qrl: TAKER_QRL }));
     await tick(100);
-    const button = screen.getByRole("button", { name: /^Claim/ });
+    const button = screen.getByRole("button", { name: /^Collect/ });
     expect(button.hasAttribute("disabled")).toBe(false);
     fireEvent.click(button);
     await tick(0);
@@ -349,7 +349,7 @@ describe("what the guard leaves alone", () => {
     legTimeoutIn.eth = -100;
     render(ui("maker", { eth: TAKER_ETH, qrl: MAKER_QRL }));
     await tick(100);
-    const button = screen.getByRole("button", { name: /^Refund/ });
+    const button = screen.getByRole("button", { name: /^Take back/ });
     expect(button.hasAttribute("disabled")).toBe(false);
     fireEvent.click(button);
     await tick(0);
@@ -361,7 +361,7 @@ describe("what the guard leaves alone", () => {
     unassigned.v = true;
     render(ui("maker", { eth: TAKER_ETH, qrl: MAKER_QRL }, true));
     await tick(100);
-    const button = screen.getByRole("button", { name: /^Release/ });
+    const button = screen.getByRole("button", { name: /^Take back/ });
     expect(button.hasAttribute("disabled")).toBe(false);
     fireEvent.click(button);
     await tick(0);
@@ -381,7 +381,7 @@ describe("assign follows the escrow's on-chain initiator", () => {
     prepare();
     render(ui("maker", { eth: TAKER_ETH, qrl: MAKER_QRL }, true));
     await tick(100);
-    const button = screen.getByRole("button", { name: /^Assign/ });
+    const button = screen.getByRole("button", { name: /^Name the taker/ });
     expect(button.hasAttribute("disabled")).toBe(false);
     expect(screen.queryByTestId("wrong-account-hint")).toBeNull();
     fireEvent.click(button);
@@ -393,7 +393,7 @@ describe("assign follows the escrow's on-chain initiator", () => {
     prepare();
     render(ui("maker", { eth: MAKER_ETH, qrl: MAKER_QRL }, true));
     await tick(100);
-    const button = screen.getByRole("button", { name: /^Assign/ });
+    const button = screen.getByRole("button", { name: /^Name the taker/ });
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(screen.getByTestId("wrong-account-hint").textContent).toContain("0xbbbbbb…bbbb");
     fireEvent.click(button);

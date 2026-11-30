@@ -245,7 +245,7 @@ export function assertDeliveryGasPolicy(leg: LegKey): Promise<void> {
     (policy) => {
       if (policy.gasLimit !== DELIVERY_GAS_LIMIT || policy.gasReserve !== DELIVERY_GAS_RESERVE) {
         throw new Error(
-          `The ${leg} HTLC publishes a delivery budget this client was not built for; refusing to settle`,
+          `The swap contract on ${leg === "eth" ? "Ethereum" : "QRL 2.0"} uses a fee setting this app was not built for, so it will not send`,
         );
       }
       policyUnverified.delete(leg);

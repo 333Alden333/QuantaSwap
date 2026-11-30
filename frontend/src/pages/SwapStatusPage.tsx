@@ -37,7 +37,7 @@ const pillStyles: Record<string, string> = {
   refunded: "bg-amber-400/10 text-amber-400",
 };
 
-const statusName = ["not escrowed", "escrowed", "claimed", "refunded"] as const;
+const statusName = ["not locked", "locked", "collected", "taken back"] as const;
 const statusKey = ["none", "open", "claimed", "refunded"] as const;
 
 const toneStyles = {
@@ -48,16 +48,16 @@ const toneStyles = {
 } as const;
 
 const eventLabel: Record<SwapEvent["kind"], string> = {
-  locked: "lock tx",
-  assigned: "assign tx",
-  claimed: "claim tx",
-  refunded: "refund tx",
+  locked: "lock transaction",
+  assigned: "receiver transaction",
+  claimed: "collect transaction",
+  refunded: "take-back transaction",
 };
 
 // Escrow detail rows whose value is a number or a formatted timestamp, not
 // an address or hash: these get the numeric voice, everything else stays
 // monospace data.
-const NUMERIC_ROW_LABELS = new Set(["Amount", "Timeout"]);
+const NUMERIC_ROW_LABELS = new Set(["Amount", "Can be taken back from"]);
 
 function LegCard({
   leg,
@@ -90,9 +90,9 @@ function LegCard({
     }
     rows.push(["Pays out to", asQ(snapshot.recipient)]);
     rows.push(["Locked by", asQ(snapshot.initiator)]);
-    rows.push(["Timeout", new Date(snapshot.timeout * 1000).toLocaleString()]);
+    rows.push(["Can be taken back from", new Date(snapshot.timeout * 1000).toLocaleString()]);
     if (snapshot.status === SwapStatus.Claimed) {
-      rows.push(["Revealed secret", snapshot.preimage]);
+      rows.push(["Revealed code", snapshot.preimage]);
     }
   }
   return (
@@ -121,7 +121,7 @@ function LegCard({
           <p className="text-muted-foreground">
             {snapshot === undefined || snapshot === null
               ? "Waiting for chain data."
-              : "No escrow under this hashlock on this chain."}
+              : "Nothing is locked for this swap on this network."}
           </p>
         ) : (
           rows.map(([label, value]) => (
@@ -157,7 +157,7 @@ function LegCard({
             target="_blank"
             rel="noreferrer"
           >
-            HTLC contract
+            Swap contract
           </a>
         </p>
       </CardContent>
@@ -229,7 +229,7 @@ export function SwapStatusPage({ eth: ethWallet, qrl: qrlWallet, swap, setSwap }
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
             A swap link looks like <span className="font-data">/swap/0x…</span> with a 32-byte hex
-            hashlock. Check the link you were given.
+            swap id. Check the link you were given.
           </CardContent>
         </Card>
       </div>
@@ -279,7 +279,7 @@ export function SwapStatusPage({ eth: ethWallet, qrl: qrlWallet, swap, setSwap }
           {copied ? "link copied" : "copy link"}
         </button>
       </div>
-      <p className="break-all font-data text-xs text-muted-foreground" title="hashlock">
+      <p className="break-all font-data text-xs text-muted-foreground" title="swap id">
         {hashlock}
       </p>
 
@@ -299,9 +299,9 @@ export function SwapStatusPage({ eth: ethWallet, qrl: qrlWallet, swap, setSwap }
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Live from both chains, refreshed every {POLL_MS / 1000}s. Anyone with this link sees the
-        same view; no wallet or account is involved. Escrows pay out only to the recipient fixed at
-        lock time, so sharing this page is safe.
+        Live from both networks, refreshed every {POLL_MS / 1000}s. Anyone with this link sees the
+        same view; no wallet or account is involved. Locked funds pay out only to the receiver fixed
+        when they were locked, so sharing this page is safe.
       </p>
     </div>
   );

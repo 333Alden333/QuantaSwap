@@ -176,8 +176,8 @@ export function DeferredPayoutPanel({
       <div className="space-y-1">
         <h3 className="text-sm font-medium text-amber-400">Deferred payout</h3>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          The escrow settled, and the payout could not be handed to your address, so the HTLC is
-          holding the amount as a credit. It is fully backed and only your address can be paid.
+          The swap finished, but the payout could not be delivered to your address, so the swap
+          contract is holding the amount for you. Only your address can be paid.
         </p>
       </div>
       {outstanding.map(({ target, amount, otherSwaps }) => {
@@ -210,15 +210,15 @@ export function DeferredPayoutPanel({
                   <dt className="inline text-muted-foreground">Also held for this address: </dt>
                   <dd className="inline">
                     {formatUnits(otherSwaps, target.decimals)} {target.symbol} from other swaps.
-                    Moving this credit moves the whole balance, because the contract keeps one
-                    ledger per address and asset.
+                    Moving this amount moves your whole balance here, because the contract keeps one
+                    balance per address and asset.
                   </dd>
                 </div>
               ) : null}
             </dl>
             {exit === null ? (
               <p className="text-xs text-amber-400">
-                Connect a wallet on {legByKey(target.leg).name} to collect this credit.
+                Connect a wallet on {legByKey(target.leg).name} to collect this amount.
               </p>
             ) : own ? (
               <Button
@@ -255,7 +255,7 @@ export function DeferredPayoutPanel({
                 </Button>
                 <p className="text-xs text-muted-foreground">
                   The connected wallet is a different address, so it cannot choose a destination.
-                  This call takes none and pays the address that owns the credit.
+                  This sends it to the address that owns it.
                 </p>
               </div>
             )}

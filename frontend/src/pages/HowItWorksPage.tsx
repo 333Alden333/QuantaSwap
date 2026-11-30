@@ -59,7 +59,7 @@ export function HowItWorksPage() {
       <div>
         <h1 className="text-2xl font-bold">How QuantaSwap works</h1>
         <p className="mt-2 text-muted-foreground">
-          A plain-language guide to trust-minimized cross-chain swaps.
+          A plain guide to swapping coins between two networks without handing them to anyone.
         </p>
       </div>
 
@@ -67,67 +67,68 @@ export function HowItWorksPage() {
         <p>
           Moving value between Ethereum and QRL normally means a bridge or an exchange holding your
           coins for you. Both are custody: a bridge hack or a frozen account can take your funds.
-          QuantaSwap swaps coins directly between the two chains using hashed timelock contracts, so
-          no operator ever holds them. Every swap either completes on both sides or refunds on both.
+          QuantaSwap swaps coins directly between the two networks using swap contracts (hashed
+          timelock contracts), so no operator ever holds them. Every swap either completes on both
+          sides or gives each side its own coins back.
         </p>
       </Section>
 
-      <Section icon={BookOpen} title="Finding a counterparty: the order book" accent="blue">
+      <Section icon={BookOpen} title="Finding the other side: the order book" accent="blue">
         <p>
           Swaps start on the{" "}
           <Link to="/" className="text-identity-accent hover:underline">
             Swap page
           </Link>
           : post an order naming what you give and what you want, or take one someone else posted.
-          The order book only introduces the two of you; it never holds funds, and both browsers
-          verify every amount, recipient, and timeout directly on-chain before committing anything.
-          If the order book vanished mid-swap, your coins would still settle or refund through the
-          contracts alone.
+          The order book only introduces the two of you and never holds funds. Both browsers check
+          every amount, receiver and deadline on the network before anything is locked. If the order
+          book vanished mid-swap, your coins would still complete or come back through the contracts
+          alone.
         </p>
         <p>
-          Curious how the handshake below actually feels, without waiting for a counterparty? The{" "}
+          Curious how the steps below feel, without waiting for someone else? The{" "}
           <Link to="/sandbox" className="text-identity-accent hover:underline">
             Sandbox
           </Link>{" "}
           lets you play both sides of a swap from one browser and watch every step land on both
-          chains.
+          networks.
         </p>
       </Section>
 
-      <Section icon={Lock} title="Step 1: Lock on both chains">
+      <Section icon={Lock} title="Step 1: Both sides lock">
         <p>
-          You generate a random 32-byte secret in your browser and hash it with sha256. That hash is
-          the <strong>hashlock</strong>. You lock your coins on your chain against the hashlock, and
-          your counterparty locks theirs on the other chain against the <em>same</em> hashlock.
+          Your browser makes a random code and keeps it to itself. Only a fingerprint of the code
+          (the hashlock) goes public. You lock your coins in the swap contract on your network, and
+          the other side locks theirs on the other network, both under the same fingerprint.
         </p>
         <p>
-          Neither lock can be spent without the secret, and each can be refunded to its owner once
-          its timeout passes. Nothing is trusted yet: both sides are just escrowed to the same
-          puzzle.
-        </p>
-      </Section>
-
-      <Section icon={KeyRound} title="Step 2: One claim settles both legs" accent="blue">
-        <p>
-          To take the coins locked for you, you submit the secret. The contract checks that
-          <code className="mx-1 rounded bg-muted px-1 py-0.5 text-xs">sha256(secret)</code>
-          equals the hashlock, then pays out. The instant you claim, your secret is visible
-          on-chain.
-        </p>
-        <p>
-          Your counterparty reads that secret and uses it to claim the other leg. One reveal unlocks
-          both sides, so the swap is <strong>atomic</strong>: it is impossible for one party to walk
-          away with both coins.
+          Nobody can collect a lock without the code, and each side can take its own coins back
+          after a set time. Neither side has to trust the other: both are locked behind the same
+          code.
         </p>
       </Section>
 
-      <Section icon={Clock} title="Step 3: Refund if it stalls">
+      <Section icon={KeyRound} title="Step 2: One collect finishes both sides" accent="blue">
         <p>
-          Every lock carries a timeout. If a swap does not complete, whoever locked can refund their
-          own coins once their timeout passes. The two timeouts are deliberately uneven: the
-          initiator's is at least twice the responder's ({INITIATOR_HOURS}h versus {RESPONDER_HOURS}
-          h in the current demo), which removes any window where a claim and a refund could both
-          succeed.
+          To collect the coins locked for you, you give the contract the code. It checks the code
+          against the fingerprint
+          <code className="mx-1 rounded bg-muted px-1 py-0.5 text-xs">sha256(code)</code>
+          and pays out. The moment you collect, the code becomes visible on the network.
+        </p>
+        <p>
+          The other side reads that code and uses it to collect their coins on the other network.
+          One reveal opens both locks, so the swap is <strong>atomic</strong>: nobody can walk away
+          with both coins.
+        </p>
+      </Section>
+
+      <Section icon={Clock} title="Step 3: Take your coins back if it stalls">
+        <p>
+          Every lock has a deadline. If a swap does not complete, whoever locked can take their own
+          coins back once their deadline passes. The two deadlines are different on purpose: the
+          side that locks first waits at least twice as long as the side that locks second (
+          {INITIATOR_HOURS}h versus {RESPONDER_HOURS}h in the current demo). That removes any moment
+          where a collect and a take-back could both succeed.
         </p>
         <p>
           The outcome is always clean: you get the coins you wanted, or you get your own coins back.
@@ -135,41 +136,41 @@ export function HowItWorksPage() {
         </p>
       </Section>
 
-      <Section icon={Fuel} title="Receiving without gas" accent="blue">
+      <Section icon={Fuel} title="Receiving without network fees" accent="blue">
         <p>
-          The claim is <strong>permissionless</strong>, and the recipient is fixed at the moment the
-          coins are locked. Anyone can submit the claim transaction, but the coins can only go to
-          the address chosen at lock time.
+          Anyone can send the collect transaction, and the coins can only go to the address chosen
+          when they were locked.
         </p>
         <p>
-          That means you can receive on a chain where you hold no gas at all. The reference market
-          maker submits your final claim for you as soon as the secret is public, paying the fee
-          itself, and it has no way to redirect the funds. You can always claim yourself too.
+          That means you can receive on a network where you hold no coins for fees. The reference
+          market maker sends your final collect for you as soon as the code is public and pays the
+          fee itself. It has no way to redirect the funds. You can always collect yourself too.
         </p>
       </Section>
 
       <Section icon={ShieldCheck} title="Security model">
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            <strong>Fixed contracts.</strong> The HTLC contracts cannot be upgraded or paused once
+            <strong>Fixed contracts.</strong> The swap contracts cannot be changed or paused once
             deployed.
           </li>
           <li>
-            <strong>Single-use hashlocks.</strong> Each hashlock works exactly once and is retired
-            on-chain, so a revealed secret can never be replayed against a new swap.
+            <strong>Each code works once.</strong> A fingerprint (hashlock) can be used for one swap
+            only, so a revealed code can never be reused on a new swap.
           </li>
           <li>
-            <strong>Post-quantum QRL leg.</strong> QRL signs with Dilithium ML-DSA-87, designed to
-            withstand quantum computers; the QRL side of every swap inherits that protection.
+            <strong>Post-quantum signatures on the QRL side.</strong> QRL signs with Dilithium
+            ML-DSA-87, designed to withstand quantum computers. The QRL side of every swap gets that
+            protection.
           </li>
           <li>
-            <strong>Your secret stays local.</strong> It is generated and held in your browser and
-            only ever touches the chain when you choose to claim.
+            <strong>Your code stays in your browser.</strong> It is made and kept there, and it only
+            reaches the network when you choose to collect.
           </li>
         </ul>
         <p>
-          Like all on-chain systems, smart-contract risk is never zero. QuantaSwap is testnet
-          software today; do not swap value you cannot afford to lose.
+          Like all smart-contract systems, the risk is never zero. QuantaSwap is testnet software
+          today, so do not swap value you cannot afford to lose.
         </p>
       </Section>
 

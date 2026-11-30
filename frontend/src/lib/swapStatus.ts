@@ -36,51 +36,51 @@ export function deriveVerdict(qrl: LegSnapshot, eth: LegSnapshot): SwapVerdict {
 
   if (both(SwapStatus.Claimed)) {
     return {
-      headline: "Atomic swap complete on both chains",
-      detail: "Both escrows were claimed with the same secret.",
+      headline: "The swap is complete",
+      detail: "Both sides collected with the same code.",
       tone: "success",
     };
   }
   if (has(SwapStatus.Claimed) && has(SwapStatus.Open)) {
     return {
-      headline: "Secret revealed; final claim pending",
+      headline: "Code revealed; last collect pending",
       detail:
-        "One leg is claimed, so the preimage is public on-chain. The remaining escrow can be claimed by anyone for its fixed recipient before its timeout.",
+        "One side collected, so the code is public. Anyone can collect the other side for its receiver before the time runs out.",
       tone: "pending",
     };
   }
   if (has(SwapStatus.Claimed) && has(SwapStatus.Refunded)) {
     return {
       headline: "Settled unevenly",
-      detail: "One leg was claimed and the other refunded; a claim missed its window.",
+      detail: "One side collected and the other was taken back; a collect came too late.",
       tone: "warn",
     };
   }
   if (has(SwapStatus.Claimed)) {
     return {
-      headline: "One leg claimed",
-      detail: "The other leg was never escrowed under this hashlock.",
+      headline: "One side collected",
+      detail: "The other side never locked.",
       tone: "warn",
     };
   }
   if (both(SwapStatus.Open)) {
     return {
-      headline: "Both legs escrowed",
-      detail: "Waiting for the first claim to reveal the secret.",
+      headline: "Both sides are locked",
+      detail: "Waiting for the first collect, which reveals the code.",
       tone: "pending",
     };
   }
   if (has(SwapStatus.Open) && has(SwapStatus.Refunded)) {
     return {
-      headline: "One leg refunded",
-      detail: "The remaining escrow refunds to its initiator after its own timeout.",
+      headline: "One side taken back",
+      detail: "The remaining lock goes back to whoever locked it when its time runs out.",
       tone: "warn",
     };
   }
   if (has(SwapStatus.Open)) {
     return {
-      headline: "One leg escrowed",
-      detail: "Waiting for the counterparty to lock the other leg.",
+      headline: "One side is locked",
+      detail: "Waiting for the other side to lock.",
       tone: "pending",
     };
   }
@@ -88,14 +88,14 @@ export function deriveVerdict(qrl: LegSnapshot, eth: LegSnapshot): SwapVerdict {
     return {
       headline: "Swap expired",
       detail: both(SwapStatus.Refunded)
-        ? "Both escrows were refunded."
-        : "The escrowed leg was refunded; the other was never locked.",
+        ? "Both sides were taken back."
+        : "The locked side was taken back; the other never locked.",
       tone: "neutral",
     };
   }
   return {
     headline: "No swap found for this hash",
-    detail: "Neither chain has an escrow under this hashlock. It may not be locked yet.",
+    detail: "Nothing is locked for this swap yet.",
     tone: "neutral",
   };
 }
