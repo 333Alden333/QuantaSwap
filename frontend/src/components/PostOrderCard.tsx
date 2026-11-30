@@ -692,13 +692,13 @@ export function PostOrderCard({
         if (reading === null) {
           setDeferredRelease(target);
           throw new Error(
-            "your funds are taken back, and the app could not confirm the payout yet. This record is kept until it is confirmed. Try again shortly.",
+            "your lock is released, but the app could not yet confirm that the funds arrived in your wallet. This record is kept until it can. Try again shortly.",
           );
         }
         if (attributedCredit(reading) > 0n) {
           setDeferredRelease(target);
           throw new Error(
-            `your funds are taken back, and the payout could not be delivered to your address, so the swap contract is holding it for you. Collect it below. This record stays until you do.${
+            `your lock is released, but the funds could not be delivered to your address, so the swap contract is holding them for you. Collect them below. This record stays until you do.${
               reading.global > attributedCredit(reading)
                 ? " That address also holds funds from other swaps, and collecting moves the whole balance."
                 : ""
@@ -840,7 +840,7 @@ export function PostOrderCard({
       <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
           <CardTitle className="text-xl">Post an order</CardTitle>
-          <span className="text-xs text-muted-foreground">HTLC protocol mode</span>
+          <span className="text-xs text-muted-foreground">Direct swap</span>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">

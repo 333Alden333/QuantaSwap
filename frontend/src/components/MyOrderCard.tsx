@@ -709,13 +709,13 @@ export function MyOrderCard({
         if (reading === null) {
           setDeferredRelease(target);
           throw new Error(
-            "your funds are taken back, and the app could not confirm the payout yet. This order stays open until it is confirmed. Try again shortly.",
+            "your lock is released, but the app could not yet confirm that the funds arrived in your wallet. This order stays open until it can. Try again shortly.",
           );
         }
         if (attributedCredit(reading) > 0n) {
           setDeferredRelease(target);
           throw new Error(
-            `your funds are taken back, and the payout could not be delivered to your address, so the swap contract is holding it for you. Collect it below. This order stays until you do.${
+            `your lock is released, but the funds could not be delivered to your address, so the swap contract is holding them for you. Collect them below. This order stays until you do.${
               reading.global > attributedCredit(reading)
                 ? " That address also holds funds from other swaps, and collecting moves the whole balance."
                 : ""

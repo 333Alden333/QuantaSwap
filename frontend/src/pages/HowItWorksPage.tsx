@@ -59,17 +59,17 @@ export function HowItWorksPage() {
       <div>
         <h1 className="text-2xl font-bold">How QuantaSwap works</h1>
         <p className="mt-2 text-muted-foreground">
-          A plain guide to swapping coins between two networks without handing them to anyone.
+          A plain guide to swapping funds between two networks without handing them to anyone.
         </p>
       </div>
 
       <Section icon={ArrowLeftRight} title="The problem QuantaSwap solves">
         <p>
           Moving value between Ethereum and QRL normally means a bridge or an exchange holding your
-          coins for you. Both are custody: a bridge hack or a frozen account can take your funds.
-          QuantaSwap swaps coins directly between the two networks using swap contracts (hashed
+          funds for you. Both are custody: a bridge hack or a frozen account can take your funds.
+          QuantaSwap swaps funds directly between the two networks using swap contracts (hashed
           timelock contracts), so no operator ever holds them. Every swap either completes on both
-          sides or gives each side its own coins back.
+          sides or gives each side its own funds back.
         </p>
       </Section>
 
@@ -82,7 +82,7 @@ export function HowItWorksPage() {
           : post an order naming what you give and what you want, or take one someone else posted.
           The order book only introduces the two of you and never holds funds. Both browsers check
           every amount, receiver and deadline on the network before anything is locked. If the order
-          book vanished mid-swap, your coins would still complete or come back through the contracts
+          book vanished mid-swap, your funds would still complete or come back through the contracts
           alone.
         </p>
         <p>
@@ -98,52 +98,56 @@ export function HowItWorksPage() {
       <Section icon={Lock} title="Step 1: Both sides lock">
         <p>
           Your browser makes a random code and keeps it to itself. Only a fingerprint of the code
-          (the hashlock) goes public. You lock your coins in the swap contract on your network, and
+          (the hashlock) goes public. You lock your funds in the swap contract on your network, and
           the other side locks theirs on the other network, both under the same fingerprint.
         </p>
         <p>
-          Nobody can collect a lock without the code, and each side can take its own coins back
+          Nobody can collect a lock without the code, and each side can take its own funds back
           after a set time. Neither side has to trust the other: both are locked behind the same
           code.
         </p>
       </Section>
 
-      <Section icon={KeyRound} title="Step 2: One collect finishes both sides" accent="blue">
+      <Section
+        icon={KeyRound}
+        title="Step 2: When one side collects, the other can too"
+        accent="blue"
+      >
         <p>
-          To collect the coins locked for you, you give the contract the code. It checks the code
+          To collect the funds locked for you, you give the contract the code. It checks the code
           against the fingerprint
           <code className="mx-1 rounded bg-muted px-1 py-0.5 text-xs">sha256(code)</code>
           and pays out. The moment you collect, the code becomes visible on the network.
         </p>
         <p>
-          The other side reads that code and uses it to collect their coins on the other network.
+          The other side reads that code and uses it to collect their funds on the other network.
           One reveal opens both locks, so the swap is <strong>atomic</strong>: nobody can walk away
-          with both coins.
+          with both sides' funds.
         </p>
       </Section>
 
-      <Section icon={Clock} title="Step 3: Take your coins back if it stalls">
+      <Section icon={Clock} title="Step 3: Take your funds back if it stalls">
         <p>
           Every lock has a deadline. If a swap does not complete, whoever locked can take their own
-          coins back once their deadline passes. The two deadlines are different on purpose: the
+          funds back once their deadline passes. The two deadlines are different on purpose: the
           side that locks first waits at least twice as long as the side that locks second (
           {INITIATOR_HOURS}h versus {RESPONDER_HOURS}h in the current demo). That removes any moment
-          where a collect and a take-back could both succeed.
+          where a payout and a take-back could both succeed.
         </p>
         <p>
-          The outcome is always clean: you get the coins you wanted, or you get your own coins back.
+          The outcome is always clean: you get the funds you wanted, or you get your own funds back.
           Never neither, never both.
         </p>
       </Section>
 
       <Section icon={Fuel} title="Receiving without network fees" accent="blue">
         <p>
-          Anyone can send the collect transaction, and the coins can only go to the address chosen
+          Anyone can send the payout transaction, and the funds can only go to the address chosen
           when they were locked.
         </p>
         <p>
-          That means you can receive on a network where you hold no coins for fees. The reference
-          market maker sends your final collect for you as soon as the code is public and pays the
+          That means you can receive on a network where you hold nothing for fees. The reference
+          market maker sends your final payout for you as soon as the code is public and pays the
           fee itself. It has no way to redirect the funds. You can always collect yourself too.
         </p>
       </Section>

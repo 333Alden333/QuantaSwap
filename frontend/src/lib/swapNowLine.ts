@@ -160,7 +160,7 @@ export const claimedByOther = (
   !ownClaimHashes.some((hash) => hash.toLowerCase() === claimTxHash.toLowerCase());
 
 export const CROSSED_CLAIM_NOTE =
-  "Someone else (normally your maker) collected for you first, so your own collect was not needed. Your wallet may list it as failed. It moves nothing and costs only the network fee.";
+  "Someone else (normally your maker) collected for you first, so your own request was not needed. Your wallet may list it as failed. It moves nothing and costs only the network fee.";
 
 export const HOLD_END_NOTE =
   "If your maker has not collected for you when the bar is full, the Collect button appears.";

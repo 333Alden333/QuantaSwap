@@ -1091,9 +1091,8 @@ export function SwapFlow({
       <CardContent className="space-y-1">
         {!termsBound ? (
           <p className="mb-3 rounded-md border border-amber-400/40 bg-amber-400/10 p-3 text-xs text-amber-400">
-            This swap was saved by an older version of the app. New locks and collecting are
-            switched off. Keep it to take your funds back, or to collect your Quanta once the code
-            is public.
+            This swap was saved by an older version of the app. You can no longer lock or reveal the
+            code with it. Keep it to take your funds back, or to collect once the code is public.
           </p>
         ) : null}
         {showFillIssue ? (
@@ -1229,7 +1228,7 @@ export function SwapFlow({
                       ? // The margin closes the claim well before the timeout,
                         // so say plainly what happens next and when, or this
                         // reads as a dead end with funds inside.
-                        `Not safe to continue: ${step.issue}. Collecting this close to the deadline could reveal the code without you being paid. The side that locked can take its funds back from ${new Date(initiatorRefundAt * 1000).toLocaleString()}, and the take-back button appears here then.`
+                        `Not safe to continue: ${step.issue}. Collecting this close to the deadline could reveal the code without you being paid. The side that locked it can take it back from ${new Date(initiatorRefundAt * 1000).toLocaleString()}, and the take-back button appears here then.`
                       : `Not safe to continue: their lock does not check out (${step.issue}).`}
                   </p>
                 ) : null}
@@ -1361,8 +1360,8 @@ export function SwapFlow({
             {unverifiedDeliveryPolicyLegs()
               .map((leg) => legByKey(leg).name)
               .join(" and ")}{" "}
-            network. Payouts still carry the extra fee, and the next one tries the check again. If a
-            payout cannot be delivered, it waits for you, and this page shows it.
+            network. Payouts still carry the extra fee, and the next step checks again. If a payout
+            cannot be delivered, it waits as a credit, which this page shows.
           </p>
         ) : null}
 
@@ -1485,7 +1484,7 @@ export function SwapFlow({
               >
                 {busy === `refund-${leg}`
                   ? "Waiting for wallet…"
-                  : `Take back your ${legPlan[leg].symbol}`}
+                  : `Take back my ${legPlan[leg].symbol}`}
               </Button>
             ))}
           </div>
@@ -1504,7 +1503,7 @@ export function SwapFlow({
                 >
                   {busy === `release-${leg}`
                     ? "Waiting for wallet…"
-                    : `Take back your ${legPlan[leg].symbol}`}
+                    : `Take back my ${legPlan[leg].symbol}`}
                 </Button>
               ))}
             </div>

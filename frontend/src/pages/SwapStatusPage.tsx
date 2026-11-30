@@ -50,7 +50,7 @@ const toneStyles = {
 const eventLabel: Record<SwapEvent["kind"], string> = {
   locked: "lock transaction",
   assigned: "receiver transaction",
-  claimed: "collect transaction",
+  claimed: "payout transaction",
   refunded: "take-back transaction",
 };
 

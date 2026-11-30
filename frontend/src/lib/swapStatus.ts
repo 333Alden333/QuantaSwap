@@ -43,16 +43,17 @@ export function deriveVerdict(qrl: LegSnapshot, eth: LegSnapshot): SwapVerdict {
   }
   if (has(SwapStatus.Claimed) && has(SwapStatus.Open)) {
     return {
-      headline: "Code revealed; last collect pending",
+      headline: "Code revealed; one side still has to collect",
       detail:
-        "One side collected, so the code is public. Anyone can collect the other side for its receiver before the time runs out.",
+        "One side has collected, so the code is public. Until the time runs out, anyone can send the other payout to its receiver.",
       tone: "pending",
     };
   }
   if (has(SwapStatus.Claimed) && has(SwapStatus.Refunded)) {
     return {
       headline: "Settled unevenly",
-      detail: "One side collected and the other was taken back; a collect came too late.",
+      detail:
+        "One side collected and the other was taken back: one side missed its time to collect.",
       tone: "warn",
     };
   }
@@ -66,7 +67,7 @@ export function deriveVerdict(qrl: LegSnapshot, eth: LegSnapshot): SwapVerdict {
   if (both(SwapStatus.Open)) {
     return {
       headline: "Both sides are locked",
-      detail: "Waiting for the first collect, which reveals the code.",
+      detail: "Waiting for the first side to collect, which reveals the code.",
       tone: "pending",
     };
   }
