@@ -334,7 +334,7 @@ describe("automatic wallet prompt", () => {
     legStatus.qrl = 1;
     legTimeoutIn.qrl = -10;
     await tick(20_000);
-    expect(screen.getByRole("button", { name: /^Refund/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Take back/ })).toBeTruthy();
     expect(sends).toHaveLength(0);
   });
 
@@ -387,10 +387,10 @@ describe("automatic wallet prompt", () => {
     await tick(100);
     legStatus.qrl = 2;
     await tick(6_000);
-    expect(line()).toContain("Your maker may submit this claim for you.");
+    expect(line()).toContain("Your maker may collect for you.");
     expect(line()).toContain("within about 2 minutes");
     // Inside the hold the step shows progress and no button.
-    expect(screen.queryByRole("button", { name: /^Claim/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Collect/ })).toBeNull();
     expect(screen.getByTestId("claim-hold")).toBeTruthy();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuemax")).toBe("90");
     await tick(60_000);
@@ -410,7 +410,7 @@ describe("automatic wallet prompt", () => {
     await tick(100);
     legStatus.eth = 2;
     await tick(6_000);
-    expect(line()).toContain("Your maker may submit this claim for you.");
+    expect(line()).toContain("Your maker may collect for you.");
     expect(line()).toContain("within about 3 minutes");
     await tick(150_000);
     expect(sends).toHaveLength(0);

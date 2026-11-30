@@ -129,12 +129,14 @@ async function waitForEscrow(leg: LegKey, hashlock: string): Promise<void> {
     const state = await getLegState(leg, hashlock).catch(() => null);
     if (state && state.status === SwapStatus.Open) return;
     if (state && state.status !== SwapStatus.None) {
-      throw new Error("the escrow settled unexpectedly; use the recovery banner");
+      throw new Error(
+        "the locked funds already left the swap contract (paid out or taken back); use the recovery notice above",
+      );
     }
     await sleep(3000);
   }
   throw new Error(
-    "the escrow transaction has not confirmed yet; resume from the recovery banner once it does",
+    "your lock has not confirmed yet; continue from the recovery notice above once it does",
   );
 }
 
@@ -321,7 +323,7 @@ export function PostOrderCard({
       setSignedStage(unresolved);
       throw new Error("An earlier signed order is still awaiting publication recovery");
     }
-    setStageLabel("Authorizing OrderV2 in your QRL wallet");
+    setStageLabel("Signing the order in your QRL wallet");
     const signed = await signOrderV1({ body, walletRdns: qrlWalletRdns, request: qrlRequest });
     const stage: SignedOrderStage = {
       order: signed.order,
@@ -405,7 +407,7 @@ export function PostOrderCard({
     // the field, leaving an on-chain escrow behind an ordinary listing.
     if (order.prelocked !== true) {
       throw new Error(
-        "the order book ignored the pre-funding; release the escrow from the recovery banner",
+        "the order book did not accept the locked funds; take them back from the recovery notice above",
       );
     }
     promoteSignedOrder(signedOrderStage, order, stage);
@@ -457,7 +459,7 @@ export function PostOrderCard({
         if (existing) {
           setStaged(existing);
           throw new Error(
-            "an earlier pre-funded post is still unresolved; finish or release it first (banner above)",
+            "an earlier post is still unfinished; finish it or take your funds back first (notice above)",
           );
         }
         // Escrow-before-listing, with the secret persisted BEFORE any
@@ -532,7 +534,7 @@ export function PostOrderCard({
           }
           throw lockErr;
         }
-        setStageLabel("Confirming the escrow on-chain");
+        setStageLabel("Waiting for your lock to confirm");
         await waitForEscrow(leg, secret.hashlock);
         setStageLabel("Listing the order");
         await listStagedOrder(stage, ethAccount, qrlAccount);
@@ -593,18 +595,16 @@ export function PostOrderCard({
           prelockStage.fromAmount !== stage.order.fromAmount ||
           prelockStage.toAmount !== stage.order.toAmount
         ) {
-          throw new Error(
-            "The pending pre-funded order has lost its matching escrow recovery record",
-          );
+          throw new Error("The unfinished order has lost its recovery record");
         }
         const chain = await getLegState(prelockStage.leg, prelockStage.hashlock);
         if (chain.status !== SwapStatus.Open) {
-          throw new Error("The pending pre-funded order no longer has an open escrow");
+          throw new Error("The unfinished order no longer has funds locked");
         }
       }
       const order = await publishSignedStage(stage);
       if (stage.order.prelock !== undefined && order.prelocked !== true) {
-        throw new Error("The order book ignored the signed pre-funding terms");
+        throw new Error("The order book did not accept the locked funds");
       }
       promoteSignedOrder(stage, order, prelockStage);
     } catch (err) {
@@ -630,13 +630,15 @@ export function PostOrderCard({
         setStagedChain("absent");
         setNoEscrowSeen(true);
         throw new Error(
-          "no escrow is on-chain under this record yet: if you approved the lock, wait for it to confirm and retry; if you rejected it, use Discard record below",
+          "no lock is on the network for this record yet. If you approved the lock, wait for it to confirm and try again. If you rejected it, use Discard record below.",
         );
       }
       if (state.status !== SwapStatus.Open) {
         clearPrelockStage();
         setStaged(null);
-        throw new Error("the escrow already settled; the stale record was discarded");
+        throw new Error(
+          "the locked funds already left the swap contract (paid out or taken back); the old record was removed",
+        );
       }
       setStagedChain("open");
       await listStagedOrder(staged, ethAccount, qrlAccount);
@@ -656,12 +658,13 @@ export function PostOrderCard({
     try {
       const state = await getLegState(staged.leg, staged.hashlock);
       if (state.status === SwapStatus.Open) {
-        setStageLabel("Releasing the escrow");
+        setStageLabel("Taking your funds back");
         await settleOnLeg(staged.leg, buildReleaseData(staged.leg, staged.hashlock), 0n);
         for (let i = 0; i < 40; i += 1) {
           const cur = await getLegState(staged.leg, staged.hashlock).catch(() => null);
           if (cur && cur.status !== SwapStatus.Open) break;
-          if (i === 39) throw new Error("release not confirmed yet; try again shortly");
+          if (i === 39)
+            throw new Error("taking your funds back is not confirmed yet; try again shortly");
           await sleep(3000);
         }
         // The escrow left the lock, and under HTLCv3 that does not mean it
@@ -693,15 +696,15 @@ export function PostOrderCard({
         if (reading === null) {
           setDeferredRelease(target);
           throw new Error(
-            "the escrow is released, and the payout could not be confirmed from chain yet. This record is kept until it is: retry shortly.",
+            "your lock is released, but the app could not yet confirm that the funds arrived in your wallet. This record is kept until it can. Try again shortly.",
           );
         }
         if (attributedCredit(reading) > 0n) {
           setDeferredRelease(target);
           throw new Error(
-            `the escrow is released, and the payout could not be delivered to your address, so the HTLC is holding it as a credit. Collect it below; this record stays until you do.${
+            `your lock is released, but the funds could not be delivered to your address, so the swap contract is holding them for you. Collect them below. This record stays until you do.${
               reading.global > attributedCredit(reading)
-                ? " That address also holds a credit from other swaps, and collecting moves the whole balance."
+                ? " That address also holds funds from other swaps, and collecting moves the whole balance."
                 : ""
             }`,
           );
@@ -720,7 +723,7 @@ export function PostOrderCard({
         setStagedChain("absent");
         setNoEscrowSeen(true);
         throw new Error(
-          "no escrow is on-chain under this record: if you approved the lock, it may still be confirming, so wait and retry; if you rejected it, use Discard record below",
+          "no lock is on the network for this record. If you approved the lock, it may still be confirming, so wait and try again. If you rejected it, use Discard record below.",
         );
       }
       // Already settled (Claimed/Refunded): nothing at stake, record dead.
@@ -744,8 +747,8 @@ export function PostOrderCard({
     if (
       !window.confirm(
         "Discard this record? Only do this if you rejected or never sent the lock transaction. " +
-          "If a lock is still confirming, discarding now strands those funds until the 48h timeout " +
-          "and you would have to recover the hashlock from your wallet history. Discard anyway?",
+          "If a lock is still confirming, discarding now leaves those funds locked until the 48h time runs out, " +
+          "and you would need the swap id from the lock transaction in your wallet history to take them back. Discard anyway?",
       )
     ) {
       return;
@@ -760,9 +763,7 @@ export function PostOrderCard({
         // actually rendered.
         setStagedChain("open");
         setNoEscrowSeen(false);
-        throw new Error(
-          "an escrow is on-chain after all: use Release escrow to reclaim it, do not discard",
-        );
+        throw new Error("funds are locked after all: use Take back my funds, and do not discard");
       }
       clearPrelockStage();
       setStaged(null);
@@ -776,7 +777,7 @@ export function PostOrderCard({
 
   const assetPicker = (
     <select
-      aria-label="Ethereum-leg asset"
+      aria-label="Asset on the Ethereum side"
       value={assetSymbol}
       onChange={(e) => {
         const next = ethAssetSymbolOrNull(e.target.value);
@@ -843,7 +844,7 @@ export function PostOrderCard({
       <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
           <CardTitle className="text-xl">Post an order</CardTitle>
-          <span className="text-xs text-muted-foreground">HTLC protocol mode</span>
+          <span className="text-xs text-muted-foreground">Direct swap</span>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -868,13 +869,14 @@ export function PostOrderCard({
           <div className="space-y-2 rounded-md border border-amber-400/40 bg-amber-400/10 p-3">
             <p className="text-xs leading-relaxed text-amber-400">
               {stagedChain === "checking"
-                ? "Checking a pre-funded post that did not finish…"
+                ? "Checking an unfinished post…"
                 : stagedChain === "open"
-                  ? `A pre-funded post did not finish, but your ${stagedAmount ?? "funds"} is escrowed on-chain. Finish listing it, or release the escrow back to your wallet.`
+                  ? `A post did not finish, but your ${stagedAmount ?? "funds"} is locked in the swap contract. Finish listing it, or take it back to your wallet.`
                   : stagedChain === "absent"
-                    ? "A pre-funded post did not finish and no escrow is on-chain. If you rejected or never sent the lock, discard this record. If you just approved it, it may still be confirming: re-check in a moment."
-                    : `A pre-funded post did not finish (${stagedAmount ?? "funds"}). Re-check the escrow on-chain, then finish listing it or release it.`}{" "}
-              This record holds the swap secret; it is kept until you resolve it.
+                    ? "A post did not finish and nothing is locked. If you rejected or never sent the lock, discard this record. If you just approved it, it may still be confirming: check again in a moment."
+                    : `A post did not finish (${stagedAmount ?? "funds"}). Check the lock again, then finish listing or take your funds back.`}{" "}
+              This record holds the swap details needed to take your funds back, so it is kept until
+              you resolve it.
             </p>
             <div className="flex flex-wrap gap-2">
               {/* Adapt to the probed chain state: lead with Release only when
@@ -899,7 +901,7 @@ export function PostOrderCard({
                   disabled={busy}
                   onClick={() => void releaseStaged()}
                 >
-                  {busy && stageLabel !== null ? `${stageLabel}…` : "Release escrow"}
+                  {busy && stageLabel !== null ? `${stageLabel}…` : "Take back my funds"}
                 </Button>
               ) : null}
               {stagedChain === "absent" || stagedChain === "unknown" ? (
@@ -967,9 +969,11 @@ export function PostOrderCard({
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted-foreground">Timelocks</span>
+            <span className="text-muted-foreground">Take-back times</span>
             <span className="font-numeric">
-              {prefund ? "48h escrow / 1h taker leg" : "2h your leg / 1h taker leg"}
+              {prefund
+                ? "You can take yours back after 48h, the taker after 1h"
+                : "You can take yours back after 2h, the taker after 1h"}
             </span>
           </div>
         </div>
@@ -982,18 +986,18 @@ export function PostOrderCard({
               onChange={(e) => setPrefund(e.target.checked)}
               className="h-4 w-4 accent-[hsl(var(--primary))]"
             />
-            <span className="font-medium">Pre-fund</span>
+            <span className="font-medium">Lock now</span>
             <span className="text-xs text-muted-foreground">
-              escrow your {fromSymbol} now, release any time
+              lock your {fromSymbol} now, take it back any time
             </span>
           </label>
           {prefund ? (
             <p className="rounded-md border border-border/60 bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground">
-              Your {fromSymbol} goes into the HTLC escrow immediately (recipient unset), so the
-              listing is provably funded and your only step at match time is one cheap assignment
-              transaction. Until a taker is assigned you can reclaim the escrow on demand; even if
-              you lose this browser&apos;s data, the escrow stays yours and becomes reclaimable
-              on-chain after the 48h timeout (from the lock transaction in your wallet history).
+              Your {fromSymbol} goes into the swap contract right away, so takers can see the order
+              is backed. When someone accepts, your only step is one cheap transaction that names
+              them as the receiver. Until then you can take your funds back at any time. Even if you
+              lose this browser&apos;s data, the funds stay yours and you can take them back after
+              the 48h time runs out (use the lock transaction in your wallet history).
             </p>
           ) : null}
           <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -1011,8 +1015,8 @@ export function PostOrderCard({
           {isPrivate ? (
             <div className="space-y-2 rounded-md border border-border/60 bg-muted/20 p-3">
               <p className="text-xs leading-relaxed text-muted-foreground">
-                You get a one-off link to hand to your counterparty (OTC style). Optionally reserve
-                the order for their addresses; leave blank to let anyone with the link take it.
+                You get a one-off link to hand to the person you trade with. Optionally reserve the
+                order for their addresses; leave blank to let anyone with the link take it.
               </p>
               <Input
                 placeholder="Taker ETH address (optional, 0x…)"
@@ -1051,8 +1055,8 @@ export function PostOrderCard({
                       : "Posting…"
                     : prefund
                       ? isPrivate
-                        ? "Escrow & post private order"
-                        : "Escrow & post order"
+                        ? "Lock and post private order"
+                        : "Lock and post order"
                       : isPrivate
                         ? "Post private order"
                         : "Post order"}
@@ -1079,14 +1083,14 @@ export function PostOrderCard({
         ) : null}
         <p className="text-xs leading-relaxed text-muted-foreground">
           {prefund
-            ? "Pre-funding escrows your side up front; everything else still settles atomically through the HTLCs, or refunds after the timelocks."
-            : "Posting is free and holds no funds. When a taker accepts, you lock first and the swap settles atomically through the HTLCs, or refunds after the timelocks."}
+            ? "Your funds are locked in the swap contract when you post. The swap still completes on both sides, or each side gets its own funds back after the time runs out."
+            : "Posting is free and locks nothing. When a taker accepts, you lock first. The swap then completes on both sides, or each side gets its own funds back after the time runs out."}
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          MyQRLWallet signs the complete OrderV2 terms with ML-DSA-87 before publishing. Connect
-          MyQRLWallet Extension or the MyQRLWallet web wallet. The signed message binds both chains,
-          the private v3 genesis, and this deployment's contracts. Your browser verifies the proof.
-          No transaction or funds move during signing.
+          MyQRLWallet signs the complete terms of your order before publishing. Connect MyQRLWallet
+          Extension or the MyQRLWallet web wallet. The signature covers both networks and this
+          version of the contracts. Your browser checks it. No transaction or funds move during
+          signing.
         </p>
       </CardContent>
     </Card>

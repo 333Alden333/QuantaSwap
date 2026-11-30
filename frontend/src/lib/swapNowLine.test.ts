@@ -99,7 +99,7 @@ const base = (over: Partial<NowLineInput> = {}): NowLineInput => ({
 
 const text = (over: Partial<NowLineInput>) => nowLine(base(over)).line?.text;
 const REFUND_FROM = (symbol: string, ts: number) =>
-  `Your ${symbol} can be refunded here from ${new Date(ts * 1000).toLocaleString()}.`;
+  `You can take your ${symbol} back here from ${new Date(ts * 1000).toLocaleString()}.`;
 
 describe("nowLine", () => {
   it("is empty when the swap is complete", () => {
@@ -152,18 +152,18 @@ describe("nowLine", () => {
 
   it("offers the refund for one or two refundable legs", () => {
     expect(nowLine(base({ refundableLegs: ["qrl"] })).line).toEqual({
-      text: "Your turn: refund your Quanta leg below.",
+      text: "Your turn: take back your Quanta below.",
       tone: "turn",
     });
     expect(text({ refundableLegs: ["eth", "qrl"] })).toBe(
-      "Your turn: refund your ETH and Quanta legs below.",
+      "Your turn: take back your ETH and Quanta below.",
     );
     expect(nowLine(base({ refundableLegs: ["qrl"] })).highlightIdx).toBe(-1);
   });
 
   it("tells a prelocked maker to release and a classic maker to discard", () => {
     expect(text({ steps: makerSteps(), takerWalkedAway: true, releasableLegs: ["eth"] })).toBe(
-      "The taker left before you assigned them. Release your escrow below.",
+      "The taker left before you named them as the receiver. Take your funds back below.",
     );
     expect(text({ steps: makerSteps(), takerWalkedAway: true })).toBe(
       "The taker left before you locked. You can discard this swap below.",
@@ -174,7 +174,7 @@ describe("nowLine", () => {
     expect(
       nowLine(base({ steps: makerSteps(), takerWalkedAway: true, ownLegsKnown: false })).line,
     ).toEqual({
-      text: "The taker left. Waiting to read the chain state of your leg.",
+      text: "The taker left. Checking the state of your lock.",
       tone: "wait",
     });
   });
@@ -186,16 +186,16 @@ describe("nowLine", () => {
       ownLockedLegs: ["eth"],
     });
     expect(line).toBe(
-      `A leg of this swap was refunded, so the swap will not complete. ${REFUND_FROM("ETH", NOW + 7200)}`,
+      `One side of this swap was taken back, so the swap will not complete. ${REFUND_FROM("ETH", NOW + 7200)}`,
     );
   });
 
   it("hints at discarding after a refund only when nothing of ours is locked and known", () => {
     expect(text({ legRefunded: true })).toBe(
-      "A leg of this swap was refunded, so the swap will not complete. You can discard this swap below.",
+      "One side of this swap was taken back, so the swap will not complete. You can discard this swap below.",
     );
     expect(text({ legRefunded: true, ownLegsKnown: false })).toBe(
-      "A leg of this swap was refunded, so the swap will not complete.",
+      "One side of this swap was taken back, so the swap will not complete.",
     );
   });
 
@@ -242,7 +242,7 @@ describe("nowLine", () => {
   });
 
   it("says an own step is waiting on chain state when nothing else explains it", () => {
-    expect(text({})).toBe("Step 2 is yours. Waiting to read the chain state it depends on.");
+    expect(text({})).toBe("Step 2 is yours. Waiting for the network state it depends on.");
   });
 
   it("ends a counterparty wait with a single period", () => {
@@ -328,7 +328,7 @@ describe("nowLine", () => {
         }),
       ).line;
     expect(held(180)).toEqual({
-      text: "Your maker may submit this claim for you. If it has not arrived within about 3 minutes, the Claim button appears and your wallet opens for it.",
+      text: "Your maker may collect for you. If that has not happened within about 3 minutes, the Collect button appears and your wallet opens for it.",
       tone: "wait",
     });
     expect(held(90)?.text).toContain("within about 2 minutes,");
@@ -348,7 +348,7 @@ describe("nowLine", () => {
       }),
     ).line;
     expect(manual?.text).toBe(
-      "Your maker may submit this claim for you. If it has not arrived within about 3 minutes, the Claim button appears.",
+      "Your maker may collect for you. If that has not happened within about 3 minutes, the Collect button appears.",
     );
     const checking = nowLine(
       base({
@@ -362,7 +362,7 @@ describe("nowLine", () => {
         holdLeftS: 180,
       }),
     ).line;
-    expect(checking?.text).toBe("Checking whether your maker's claim is still on its way.");
+    expect(checking?.text).toBe("Checking whether your maker is still collecting for you.");
     expect(held(45)?.text).toContain("within about a minute,");
   });
 });

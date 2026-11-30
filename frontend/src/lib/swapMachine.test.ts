@@ -189,28 +189,28 @@ describe("step 2: responder lock (taker's irreversible commit)", () => {
     const bad = iOpen({ token: SCAM_TOKEN });
     const m = derive("taker", { eth: bad, qrl: none() }, { eth: bad, qrl: none() });
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("it escrows a token, not native ETH");
+    expect(m.steps[1].issue).toBe("it locks a token, and the agreed asset is native ETH");
   });
 
   it("rejects a confirmed lock paying someone else", () => {
     const bad = iOpen({ recipient: MAKER_ETH });
     const m = derive("taker", { eth: bad, qrl: none() }, { eth: bad, qrl: none() });
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("its recipient is not your address");
+    expect(m.steps[1].issue).toBe("it would pay someone other than you");
   });
 
   it("rejects a confirmed lock escrowing the wrong amount", () => {
     const bad = iOpen({ amount: 2n * ETH_AMOUNT });
     const m = derive("taker", { eth: bad, qrl: none() }, { eth: bad, qrl: none() });
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("it escrows 2.0 ETH, not the agreed 1.0");
+    expect(m.steps[1].issue).toBe("it locks 2.0 ETH and the agreed amount is 1.0");
   });
 
   it("rejects a confirmed lock whose timeout squeezes the claim window", () => {
     const bad = iOpen({ timeout: R_TIMEOUT + CLAIM_MARGIN_S - 1 });
     const m = derive("taker", { eth: bad, qrl: none() }, { eth: bad, qrl: none() });
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("its timeout leaves you too little claim window");
+    expect(m.steps[1].issue).toBe("it leaves you too little time to collect");
   });
 
   it("only surfaces the verification issue to the party who acts on it", () => {
@@ -254,21 +254,21 @@ describe("step 3: secret reveal (maker's irreversible commit)", () => {
     const bad = rOpen({ token: SCAM_TOKEN });
     const m = derive("maker", { eth: iOpen(), qrl: bad }, { eth: iOpen(), qrl: bad });
     expect(m.steps[2].canRun).toBe(false);
-    expect(m.steps[2].issue).toBe("it escrows a token, not native Quanta");
+    expect(m.steps[2].issue).toBe("it locks a token, and the agreed asset is native Quanta");
   });
 
   it("rejects a confirmed responder lock paying someone else", () => {
     const bad = rOpen({ recipient: `0x${TAKER_QRL.slice(1)}` });
     const m = derive("maker", { eth: iOpen(), qrl: bad }, { eth: iOpen(), qrl: bad });
     expect(m.steps[2].canRun).toBe(false);
-    expect(m.steps[2].issue).toBe("its recipient is not your address");
+    expect(m.steps[2].issue).toBe("it would pay someone other than you");
   });
 
   it("rejects a confirmed responder lock with the wrong amount", () => {
     const bad = rOpen({ amount: QRL_AMOUNT - 1n });
     const m = derive("maker", { eth: iOpen(), qrl: bad }, { eth: iOpen(), qrl: bad });
     expect(m.steps[2].canRun).toBe(false);
-    expect(m.steps[2].issue).toContain("it escrows");
+    expect(m.steps[2].issue).toContain("it locks");
   });
 
   it("disables at the responder timeout", () => {
@@ -283,9 +283,7 @@ describe("step 3: secret reveal (maker's irreversible commit)", () => {
     const shortLived = rOpen({ timeout: NOW + CLAIM_MARGIN_S - 1 });
     const m = derive("maker", { eth: iOpen(), qrl: shortLived }, { eth: iOpen(), qrl: shortLived });
     expect(m.steps[2].canRun).toBe(false);
-    expect(m.steps[2].issue).toBe(
-      "its timeout leaves too little window to reveal the secret safely",
-    );
+    expect(m.steps[2].issue).toBe("too little time is left to reveal the code safely");
   });
 
   it("never reveals the secret before the maker's own leg is locked", () => {
@@ -356,7 +354,7 @@ describe("ERC-20 ETH-leg verification (stable pairs)", () => {
       { swap: usdcSwap },
     );
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("it escrows the wrong token contract, not the agreed USDC");
+    expect(m.steps[1].issue).toBe("it locks a different token than the agreed USDC");
   });
 
   it("rejects a confirmed lock escrowing a different token when USDC was agreed", () => {
@@ -368,7 +366,7 @@ describe("ERC-20 ETH-leg verification (stable pairs)", () => {
       { swap: usdcSwap },
     );
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("it escrows the wrong token contract, not the agreed USDC");
+    expect(m.steps[1].issue).toBe("it locks a different token than the agreed USDC");
   });
 
   it("rejects a USDC lock whose amount is off by one base unit, formatted in 6 decimals", () => {
@@ -380,7 +378,7 @@ describe("ERC-20 ETH-leg verification (stable pairs)", () => {
       { swap: usdcSwap },
     );
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("it escrows 24.999999 USDC, not the agreed 25.0");
+    expect(m.steps[1].issue).toBe("it locks 24.999999 USDC and the agreed amount is 25.0");
   });
 
   // QRL/USDC pair, direction qrl->eth: the ETH leg is the responder leg,
@@ -426,7 +424,7 @@ describe("ERC-20 ETH-leg verification (stable pairs)", () => {
     const legs = { qrl: qrlLockRev(), eth: ethLockRev({ token: NATIVE_TOKEN }) };
     const m = derive("maker", legs, legs, { swap: usdcReverse });
     expect(m.steps[2].canRun).toBe(false);
-    expect(m.steps[2].issue).toBe("it escrows the wrong token contract, not the agreed USDC");
+    expect(m.steps[2].issue).toBe("it locks a different token than the agreed USDC");
   });
 });
 
@@ -545,7 +543,7 @@ describe("prelocked swaps: assign step, awaiting-assign, release", () => {
     const m = derive("maker", legs, {}, { swap: prelockSwap });
     expect(m.steps[0].canRun).toBe(false);
     expect(m.steps[0].issue).toBe(
-      "the hashlock is already used on the responder chain; release your escrow and relist",
+      "this swap is already locked on the other network; take your funds back and post the order again",
     );
   });
 
@@ -582,7 +580,7 @@ describe("prelocked swaps: assign step, awaiting-assign, release", () => {
     );
     expect(m.awaitingAssign).toBe(false);
     expect(m.steps[1].canRun).toBe(false);
-    expect(m.steps[1].issue).toBe("its recipient is not your address");
+    expect(m.steps[1].issue).toBe("it would pay someone other than you");
   });
 
   it("opens the responder lock once the assignment to the taker is at depth", () => {

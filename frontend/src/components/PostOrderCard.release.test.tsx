@@ -87,7 +87,7 @@ describe("PostOrderCard release of a staged escrow", () => {
         onPosted={vi.fn()}
       />,
     );
-    const button = await screen.findByRole("button", { name: "Release escrow" });
+    const button = await screen.findByRole("button", { name: "Take back my funds" });
     fireEvent.click(button);
     await waitFor(() => expect(readSwapCredit).toHaveBeenCalled(), { timeout: 8000 });
     const call = vi.mocked(readSwapCredit).mock.calls[0];
@@ -111,13 +111,13 @@ describe("PostOrderCard pre-fund default", () => {
         onPosted={vi.fn()}
       />,
     );
-    const toggle = await screen.findByRole("checkbox", { name: /Pre-fund/ });
+    const toggle = await screen.findByRole("checkbox", { name: /Lock now/ });
     const isOn = (): boolean => toggle instanceof HTMLInputElement && toggle.checked;
     expect(isOn()).toBe(true);
-    expect(screen.getByText("48h escrow / 1h taker leg")).toBeTruthy();
+    expect(screen.getByText("You can take yours back after 48h, the taker after 1h")).toBeTruthy();
     fireEvent.click(toggle);
     expect(isOn()).toBe(false);
-    expect(screen.getByText("2h your leg / 1h taker leg")).toBeTruthy();
+    expect(screen.getByText("You can take yours back after 2h, the taker after 1h")).toBeTruthy();
   });
 
   it("starts on the classic flow while an earlier pre-funded post is unresolved", async () => {
@@ -134,7 +134,7 @@ describe("PostOrderCard pre-fund default", () => {
         onPosted={vi.fn()}
       />,
     );
-    const toggle = await screen.findByRole("checkbox", { name: /Pre-fund/ });
+    const toggle = await screen.findByRole("checkbox", { name: /Lock now/ });
     expect(toggle instanceof HTMLInputElement && toggle.checked).toBe(false);
   });
 });

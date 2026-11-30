@@ -22,7 +22,7 @@ describe("deriveVerdict", () => {
   it("marks a revealed secret with one claim outstanding", () => {
     const v = deriveVerdict(leg(SwapStatus.Claimed), leg(SwapStatus.Open));
     expect(v.tone).toBe("pending");
-    expect(v.headline).toMatch(/secret revealed/i);
+    expect(v.headline).toMatch(/code revealed/i);
   });
 
   it("is symmetric across legs", () => {
@@ -39,13 +39,13 @@ describe("deriveVerdict", () => {
   it("waits while both legs are escrowed", () => {
     const v = deriveVerdict(leg(SwapStatus.Open), leg(SwapStatus.Open));
     expect(v.tone).toBe("pending");
-    expect(v.headline).toMatch(/both legs/i);
+    expect(v.headline).toMatch(/both sides/i);
   });
 
   it("waits for the counterparty when one leg is escrowed", () => {
     const v = deriveVerdict(leg(SwapStatus.Open), leg(SwapStatus.None));
     expect(v.tone).toBe("pending");
-    expect(v.detail).toMatch(/counterparty/i);
+    expect(v.detail).toMatch(/other side/i);
   });
 
   it("warns on refund with an escrow still open", () => {

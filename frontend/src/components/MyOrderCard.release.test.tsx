@@ -108,7 +108,7 @@ async function release(myOrder: MyOrderRef): Promise<unknown[] | undefined> {
       onClosed={vi.fn()}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Release escrow" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Take back my funds" }));
   await waitFor(() => expect(readSwapCredit).toHaveBeenCalled(), { timeout: 8000 });
   return vi.mocked(readSwapCredit).mock.calls[0];
 }

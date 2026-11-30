@@ -30,7 +30,7 @@ export const claimCutoffBlocked = (timeout: number, nowS: number, marginS: numbe
   nowS >= timeout - marginS;
 
 export const CLAIM_CUTOFF_ISSUE =
-  "the claim window is inside its safety margin; the refund path takes over";
+  "too little time is left to collect safely; taking the funds back comes next";
 
 export type LegStates = Partial<Record<LegKey, LegState>>;
 
@@ -183,8 +183,8 @@ export function deriveSwapMachine(input: SwapMachineInput): SwapMachine | null {
     if (sameAddr(confirmedToken, plan.expectedToken)) return null;
     return sameAddr(plan.expectedToken, NATIVE_TOKEN) ||
       sameAddr(plan.expectedToken, QRL_NATIVE_TOKEN)
-      ? `it escrows a token, not native ${plan.symbol}`
-      : `it escrows the wrong token contract, not the agreed ${plan.symbol}`;
+      ? `it locks a token, and the agreed asset is native ${plan.symbol}`
+      : `it locks a different token than the agreed ${plan.symbol}`;
   };
 
   // Prelocked swaps: the initiator escrow exists before a recipient does.
@@ -210,11 +210,11 @@ export function deriveSwapMachine(input: SwapMachineInput): SwapMachine | null {
     const badToken = tokenIssue(iConfirmed.token, iPlan);
     if (badToken !== null) initiatorLockIssue = badToken;
     else if (!sameAddr(iConfirmed.recipient, iPlan.recipient))
-      initiatorLockIssue = "its recipient is not your address";
+      initiatorLockIssue = "it would pay someone other than you";
     else if (iConfirmed.amount !== iPlan.amount)
-      initiatorLockIssue = `it escrows ${formatUnits(iConfirmed.amount, iPlan.decimals)} ${iPlan.symbol}, not the agreed ${formatUnits(iPlan.amount, iPlan.decimals)}`;
+      initiatorLockIssue = `it locks ${formatUnits(iConfirmed.amount, iPlan.decimals)} ${iPlan.symbol} and the agreed amount is ${formatUnits(iPlan.amount, iPlan.decimals)}`;
     else if (iConfirmed.timeout < responderTimeout + CLAIM_MARGIN_S)
-      initiatorLockIssue = "its timeout leaves you too little claim window";
+      initiatorLockIssue = "it leaves you too little time to collect";
   }
 
   // Maker-side verification of the taker's lock before revealing the
@@ -231,11 +231,11 @@ export function deriveSwapMachine(input: SwapMachineInput): SwapMachine | null {
     const badToken = tokenIssue(rConfirmed.token, rPlan);
     if (badToken !== null) responderLockIssue = badToken;
     else if (!sameAddr(rConfirmed.recipient, rPlan.recipient))
-      responderLockIssue = "its recipient is not your address";
+      responderLockIssue = "it would pay someone other than you";
     else if (rConfirmed.amount !== rPlan.amount)
-      responderLockIssue = `it escrows ${formatUnits(rConfirmed.amount, rPlan.decimals)} ${rPlan.symbol}, not the agreed ${formatUnits(rPlan.amount, rPlan.decimals)}`;
+      responderLockIssue = `it locks ${formatUnits(rConfirmed.amount, rPlan.decimals)} ${rPlan.symbol} and the agreed amount is ${formatUnits(rPlan.amount, rPlan.decimals)}`;
     else if (rConfirmed.timeout < nowS + CLAIM_MARGIN_S)
-      responderLockIssue = "its timeout leaves too little window to reveal the secret safely";
+      responderLockIssue = "too little time is left to reveal the code safely";
   }
 
   const revealedPreimage = rState && rState.preimage !== ZERO32 ? rState.preimage : null;
@@ -272,7 +272,7 @@ export function deriveSwapMachine(input: SwapMachineInput): SwapMachine | null {
       unassigned(iState, iLeg) &&
       rState &&
       rState.status !== SwapStatus.None
-        ? "the hashlock is already used on the responder chain; release your escrow and relist"
+        ? "this swap is already locked on the other network; take your funds back and post the order again"
         : null,
     awaitingDepth: Boolean(
       iState &&

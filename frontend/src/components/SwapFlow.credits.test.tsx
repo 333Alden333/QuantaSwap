@@ -192,7 +192,7 @@ describe("credit poll", () => {
 describe("deferred payout panel", () => {
   it("stays hidden while every payout was delivered", async () => {
     renderFlow("taker");
-    await waitFor(() => expect(screen.getByText(/Atomic swap complete/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/The swap is complete/)).toBeTruthy());
     expect(screen.queryByTestId("payout-credits")).toBeNull();
   });
 
@@ -202,7 +202,7 @@ describe("deferred payout panel", () => {
     await waitFor(() => expect(screen.getByTestId("payout-credits")).toBeTruthy());
     expect(screen.getByText("1.0 ETH")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Push to recipient" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send to its owner" })).toBeNull();
     const destination = screen.getByLabelText(/Withdrawal destination/);
     // Empty means the payee's own address, which is what the contract would
     // pay anyway; the placeholder says so.
@@ -213,9 +213,9 @@ describe("deferred payout panel", () => {
     credits.set(`eth:${NATIVE_TOKEN.toLowerCase()}:${TAKER_ETH.toLowerCase()}`, ETH_AMOUNT);
     renderFlow("maker");
     await waitFor(() => expect(screen.getByTestId("payout-credits")).toBeTruthy());
-    expect(screen.getByRole("button", { name: "Push to recipient" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send to its owner" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
-    expect(screen.getByText(/cannot send their credit anywhere else/)).toBeTruthy();
+    expect(screen.getByText(/cannot send their funds anywhere else/)).toBeTruthy();
   });
 
   it("offers a push for our own credit when another wallet is connected", async () => {
@@ -238,7 +238,7 @@ describe("deferred payout panel", () => {
     );
     await waitFor(() => expect(screen.getByTestId("payout-credits")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Push to recipient" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send to its owner" })).toBeTruthy();
     expect(screen.getByText(/only the wallet holding it can choose where it goes/)).toBeTruthy();
   });
 
@@ -250,7 +250,7 @@ describe("deferred payout panel", () => {
     expect(screen.getByText("1.0 ETH")).toBeTruthy();
     expect(screen.getByText("5.0 Quanta")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Push to recipient" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send to its owner" })).toBeTruthy();
   });
 
   it("names a mistyped destination before anything is signed", async () => {
@@ -270,7 +270,7 @@ describe("deferred payout panel", () => {
     credits.set(`eth:${NATIVE_TOKEN.toLowerCase()}:${TAKER_ETH.toLowerCase()}`, ETH_AMOUNT);
     renderFlow("taker");
     await waitFor(() => expect(screen.getByTestId("payout-credits")).toBeTruthy());
-    expect(screen.getByText(/with a payout still to collect below/)).toBeTruthy();
+    expect(screen.getByText(/One payout is still to collect below/)).toBeTruthy();
     expect(screen.getByTestId("swap-title").textContent).toBe("Swap complete");
   });
 
@@ -281,10 +281,8 @@ describe("deferred payout panel", () => {
     unreadable.add("eth");
     unreadable.add("qrl");
     renderFlow("taker");
-    await waitFor(() =>
-      expect(screen.getByText(/Confirming the payouts actually landed/)).toBeTruthy(),
-    );
-    expect(screen.queryByText("Atomic swap complete on both chains")).toBeNull();
+    await waitFor(() => expect(screen.getByText(/Checking that the payouts arrived/)).toBeTruthy());
+    expect(screen.queryByText("The swap is complete. Both sides have been paid.")).toBeNull();
     expect(screen.queryByTestId("payout-credits")).toBeNull();
     expect(screen.getByTestId("swap-title").textContent).toBe("Swap settled");
   });
@@ -295,7 +293,7 @@ describe("deferred payout panel", () => {
     foreignCredits.set(`eth:${NATIVE_TOKEN.toLowerCase()}:${TAKER_ETH.toLowerCase()}`, ETH_AMOUNT);
     renderFlow("taker");
     await waitFor(() =>
-      expect(screen.getByText("Atomic swap complete on both chains")).toBeTruthy(),
+      expect(screen.getByText("The swap is complete. Both sides have been paid.")).toBeTruthy(),
     );
     expect(screen.queryByTestId("payout-credits")).toBeNull();
     expect(screen.getByTestId("swap-title").textContent).toBe("Swap complete");
@@ -331,8 +329,8 @@ describe("deferred payout panel", () => {
     );
     await waitFor(() => expect(screen.getByTestId("payout-credits")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Push to recipient" })).toBeNull();
-    expect(screen.getByText(/Connect a wallet on Sepolia to move this credit/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send to its owner" })).toBeNull();
+    expect(screen.getByText(/Connect a wallet on Sepolia to move this amount/)).toBeTruthy();
   });
 
   it("keeps watching until every leg has settled", async () => {
@@ -354,7 +352,7 @@ describe("deferred payout panel", () => {
       await vi.advanceTimersByTimeAsync(6000);
       await vi.advanceTimersByTimeAsync(6000);
       expect(screen.getByTestId("payout-credits")).toBeTruthy();
-      expect(screen.getByText(/with a payout still to collect below/)).toBeTruthy();
+      expect(screen.getByText(/One payout is still to collect below/)).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -364,7 +362,7 @@ describe("deferred payout panel", () => {
     credits.set(`qrl:${QRL_NATIVE_TOKEN.toLowerCase()}:${MAKER_QRL.toLowerCase()}`, QRL_AMOUNT);
     renderFlow("maker");
     await waitFor(() => expect(screen.getByTestId("payout-credits")).toBeTruthy());
-    expect(screen.getByText(/The swap is final either way/)).toBeTruthy();
-    expect(screen.getByText(/nobody else can redirect it/)).toBeTruthy();
+    expect(screen.getByText(/The swap is final\./)).toBeTruthy();
+    expect(screen.getByText(/Nobody else can redirect this amount/)).toBeTruthy();
   });
 });

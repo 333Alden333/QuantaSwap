@@ -69,7 +69,7 @@ describe("signed order UI flow", () => {
       selectedIntent: { ...candidate(1, "0x02") },
     } as OrderView;
     expect(() => verifyTakerFill(filled, recovery, { now: 50 })).toThrow(
-      "response deadline passed",
+      "did not respond before the deadline",
     );
   });
 

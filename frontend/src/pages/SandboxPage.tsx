@@ -23,8 +23,8 @@ export function SandboxPage({ eth, qrl, swap, setSwap }: Props) {
       <section className="pt-10 pb-2 text-center">
         <h1 className="text-3xl font-black tracking-tight md:text-4xl">Sandbox</h1>
         <p className="mx-auto mt-4 max-w-xl text-muted-foreground">
-          Play both sides of an atomic swap from one browser and watch the HTLC handshake happen
-          live on both chains. Rates are whatever you enter; funds move between your own accounts.
+          Play both sides of a swap from one browser and watch each step happen live on both
+          networks. Rates are whatever you enter; funds move between your own accounts.
         </p>
       </section>
 
