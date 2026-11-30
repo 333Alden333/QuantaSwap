@@ -8,6 +8,8 @@ import { requireHex } from "@/utils/guards";
 import type { BrowserProvider } from "ethers";
 import { ETH_LEG, QRL_LEG, type LegKey } from "../config";
 import {
+  hexToQ,
+  shortAddr,
   allowanceOf,
   assertDeliveryGasPolicy,
   buildApproveData,
@@ -15,6 +17,7 @@ import {
   settlementGasLimit,
 } from "./htlc";
 import type { QrlTransport } from "../hooks/useQrlWallet";
+import { sameAddr } from "./swapMachine";
 import { assertQip55ExecutionReady } from "./qip55";
 import { assertQrlNetwork } from "./qrlNetwork";
 
@@ -25,7 +28,49 @@ export interface LegSenderHandles {
   /** Active QRL transport; the extension needs an explicit gas limit. */
   qrlTransport: QrlTransport | null;
   qrlRequest: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  /** The swap's own account per leg. When set, the sender refuses to ask
+   *  the wallet while the account that would sign differs from it. */
+  ownAccounts?: Partial<Record<LegKey, string>> | undefined;
+  /** Reads the QRL account the wallet holds right now. The sender calls it
+   *  immediately before the QRL transaction goes to the wallet, because the
+   *  account can change while the earlier checks await. */
+  liveQrlAccount?: (() => string | null) | undefined;
 }
+
+/** The one sentence shown on a step button and thrown by the sender when the
+ *  connected account is not the swap's own account for that leg. */
+export const wrongAccountMessage = (leg: LegKey, own: string): string => {
+  let shown = own;
+  if (leg === "qrl" && own.startsWith("0x")) {
+    try {
+      shown = hexToQ(own);
+    } catch {
+      shown = own;
+    }
+  }
+  return `This step needs the swap's ${leg === "eth" ? "Ethereum" : "QRL 2.0"} account ${shortAddr(shown)}. Connect it to continue.`;
+};
+
+/** Right before a QRL transaction goes to the wallet: the account the wallet
+ *  holds now is the one the transaction is built for (and the swap's own). */
+const assertLiveQrlAccount = (h: LegSenderHandles, from: string): void => {
+  if (h.liveQrlAccount === undefined) return;
+  const live = h.liveQrlAccount();
+  if (live === null) throw new Error("QRL wallet not connected");
+  if (sameAddr(live, from)) return;
+  const own = h.ownAccounts?.qrl;
+  throw new Error(
+    own !== undefined
+      ? wrongAccountMessage("qrl", own)
+      : "The connected QRL 2.0 account changed. Start the step again.",
+  );
+};
+
+const assertOwnAccount = (h: LegSenderHandles, leg: LegKey, actual: string | null): void => {
+  const own = h.ownAccounts?.[leg];
+  if (own === undefined || actual === null) return;
+  if (!sameAddr(actual, own)) throw new Error(wrongAccountMessage(leg, own));
+};
 
 /** Called with the transaction hash as soon as the wallet returns it, before
  *  the transaction confirms. Presentation only. */
@@ -127,11 +172,13 @@ export const makeLegSender =
       if (!h.browserProvider) throw new Error("Ethereum wallet not connected");
       await h.ensureSepolia();
       const signer = await h.browserProvider.getSigner();
+      if (h.ownAccounts?.eth !== undefined) assertOwnAccount(h, "eth", await signer.getAddress());
       const tx = await signer.sendTransaction({ to: ethTo, data, value: valueWei });
       reportSent(onSent, tx.hash);
       await tx.wait();
     } else {
       if (!h.qrlAccount) throw new Error("QRL wallet not connected");
+      assertOwnAccount(h, "qrl", h.qrlAccount);
       assertQip55ExecutionReady(h.qrlAccount, QRL_LEG.htlc);
       await assertQrlNetwork((method, params) => h.qrlRequest({ method, params }));
       let tx: Record<string, unknown> = {
@@ -165,6 +212,7 @@ export const makeLegSender =
         };
       }
       await assertQrlNetwork((method, params) => h.qrlRequest({ method, params }));
+      assertLiveQrlAccount(h, h.qrlAccount);
       reportSent(onSent, await h.qrlRequest({ method: "qrl_sendTransaction", params: [tx] }));
     }
   };
