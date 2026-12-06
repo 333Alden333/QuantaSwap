@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { it } from "node:test";
 import {
   computeMessageDigest,
@@ -281,4 +281,58 @@ it("authenticates exact V2 bytes and all 64 signer bytes under the message conte
   } finally {
     secretKey.fill(0);
   }
+});
+
+// The packaged image carries compiled tests and no sources, so this check runs
+// from a checkout and skips itself in the image.
+const wireSources = [
+  new URL("./protocol-v2-wire.ts", import.meta.url.replace("/dist/", "/src/")),
+  new URL(
+    "../../frontend/src/lib/protocol-v2-wire.ts",
+    import.meta.url.replace("/dist/", "/src/"),
+  ),
+  new URL(
+    "../../marketmaker/src/protocol-v2-wire.ts",
+    import.meta.url.replace("/dist/", "/src/"),
+  ),
+];
+
+void it(
+  "keeps the three copies of the wire file byte-identical",
+  { skip: !wireSources.every((source) => existsSync(source)) },
+  () => {
+    const [server, ...others] = wireSources.map((source) =>
+      readFileSync(source),
+    );
+    assert.ok(server !== undefined);
+    assert.equal(others.length, 2);
+    for (const other of others) {
+      assert.equal(Buffer.compare(server, other), 0);
+    }
+  },
+);
+
+void it("lists QuoteV2 in the order the contract fixes", () => {
+  assert.deepEqual(
+    (PROTOCOL_V2_FIELDS.QuoteV2 ?? []).map((field) => field.name),
+    [
+      "makerEthAccount",
+      "makerQrlAccount",
+      "asset",
+      "buyWeiPerUnit",
+      "sellWeiPerUnit",
+      "minAssetUnits",
+      "maxBuyAssetUnits",
+      "maxSellAssetUnits",
+      "orderLifetimeS",
+      "sponsoredPayout",
+      "issuedAt",
+      "expiresAt",
+      "nonce",
+      "ethChainId",
+      "ethHtlc",
+      "qrlChainId",
+      "qrlHtlc",
+    ],
+  );
 });
