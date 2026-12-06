@@ -1,7 +1,7 @@
 // The "what happens next" line of the swap screen, as a pure decision over
 // plain inputs. SwapFlow gathers the inputs and renders the result.
 
-import type { LegKey } from "@/config";
+import { CLAIM_MARGIN_S, type LegKey } from "@/config";
 import type { StepModel } from "@/lib/swapMachine";
 
 export interface NowLineStep {
@@ -42,6 +42,9 @@ export interface NowLineInput {
   /** Index of an own claim step whose connected wallet holds 0 native gas
    *  coin, or -1. Keeps the status line calm and informative after a hold. */
   claimGasMissingStepIdx?: number;
+  /** The claim leg's on-chain timeout (seconds). The collect cutoff is this
+   *  minus CLAIM_MARGIN_S. Undefined while the leg is unread. */
+  claimTimeoutS?: number | undefined;
   copy: Record<StepModel["key"], StepCopy>;
   chainName: Record<LegKey, string>;
   symbol: Record<LegKey, string>;
@@ -164,6 +167,15 @@ export const claimedByOther = (
 
 export const CROSSED_CLAIM_NOTE =
   "Someone else (normally your maker) collected for you first, so your own request was not needed. Your wallet may list it as failed. It moves nothing and costs only the network fee.";
+
+/** What a taker with no fee coin needs to know about the collect time: the
+ *  cutoff in local time when it is known, and the plain risk sentences. */
+export const claimDeadlineText = (timeoutS: number | undefined): string => {
+  const local = (seconds: number): string => new Date(seconds * 1000).toLocaleString();
+  return timeoutS === undefined
+    ? "The payout must be collected before its time limit. If nobody collects it in time, your maker can take it back, and your maker has already received your payment."
+    : `The payout must be collected by ${local(timeoutS - CLAIM_MARGIN_S)}. If nobody has collected it by ${local(timeoutS)}, your maker can take it back, and your maker has already received your payment.`;
+};
 
 export const HOLD_END_NOTE =
   "If your maker has not collected for you when the bar is full, the Collect button appears.";
@@ -302,7 +314,7 @@ export function nowLine(input: NowLineInput): NowLineResult {
   if (runnable !== undefined) {
     if (runnableIdx === input.claimGasMissingStepIdx) {
       return make(
-        `Waiting for your maker to collect for you, or use a funded ${input.chainName[runnable.leg]} wallet in step ${runnableIdx + 1} below.`,
+        `A maker that runs the reference maker software usually collects for you. This page cannot check that yours does. You can also use a funded ${input.chainName[runnable.leg]} wallet in step ${runnableIdx + 1} below. ${claimDeadlineText(input.claimTimeoutS)}`,
         "wait",
       );
     }

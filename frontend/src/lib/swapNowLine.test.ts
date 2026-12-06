@@ -375,13 +375,31 @@ describe("nowLine", () => {
           "claim-initiator": { canRun: true },
         }),
         claimGasMissingStepIdx: 3,
+        claimTimeoutS: NOW + 5400,
       }),
     );
     expect(result.line).toEqual({
-      text: "Waiting for your maker to collect for you, or use a funded Sepolia wallet in step 4 below.",
+      text: `A maker that runs the reference maker software usually collects for you. This page cannot check that yours does. You can also use a funded Sepolia wallet in step 4 below. The payout must be collected by ${new Date((NOW + 5400 - 1800) * 1000).toLocaleString()}. If nobody has collected it by ${new Date((NOW + 5400) * 1000).toLocaleString()}, your maker can take it back, and your maker has already received your payment.`,
       tone: "wait",
     });
     expect(result.stalled).toBe(false);
+  });
+
+  it("keeps the risk sentences when the collect time is not known yet", () => {
+    const result = nowLine(
+      base({
+        steps: takerSteps({
+          "lock-responder": { done: true },
+          "claim-responder": { done: true },
+          "claim-initiator": { canRun: true },
+        }),
+        claimGasMissingStepIdx: 3,
+      }),
+    );
+    expect(result.line?.text).toContain("must be collected before its time limit.");
+    expect(result.line?.text).toContain(
+      "If nobody collects it in time, your maker can take it back, and your maker has already received your payment.",
+    );
   });
 });
 
