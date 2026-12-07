@@ -369,7 +369,7 @@
     {
       "file": "src/state.ts",
       "rule": "@typescript-eslint/no-unnecessary-condition",
-      "count": 5
+      "count": 4
     },
     {
       "file": "src/state.ts",

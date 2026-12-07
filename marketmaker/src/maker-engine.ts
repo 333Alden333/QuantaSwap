@@ -26,6 +26,7 @@ import {
   getConfirmedSwapState,
   getSwapState,
   submitPreflightedClaim,
+  SwapStatus,
   type LegKey,
   type LegRpc,
   type LegState,
@@ -54,11 +55,19 @@ import {
   type ManagedProtocolV1,
 } from "./policy.js";
 import {
+  allowedTakerOf,
   computeOrderDigest,
   deriveOrderV1Id,
   verifyFillIntentV1,
   type ProtocolSigner,
 } from "./protocol-signing.js";
+import { decideFillSelection } from "./request-policy.js";
+import {
+  countInFlight,
+  daySwapCount,
+  hourUsedUnits,
+  inFlightAccounts,
+} from "./request-state.js";
 import {
   StateFilePoisonedError,
   StateLeaseLostError,
@@ -97,12 +106,16 @@ export interface EngineDeps {
   log: (...args: unknown[]) => void;
   requestStop: (reason: string, exitCode: number) => void;
   exitOnLostLease: (reason: string) => void;
+  /** Request mode only: runs once per tick where the ladder runs its refill. */
+  requestStep?: () => Promise<void>;
 }
 
 export interface MakerEngine {
   advance(managed: ManagedOrder): Promise<OrderView | null>;
   refill(views: Map<string, OrderView | null>): Promise<void>;
   tick(): Promise<void>;
+  /** Persist and publish a signed order that is already in the state. */
+  publishSignedOrder(managed: ManagedOrder): Promise<OrderView | null>;
 }
 
 export function createMakerEngine(deps: EngineDeps): MakerEngine {
@@ -187,6 +200,7 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
         {
           orderNonce: protocol.orderAuth.nonce,
           expiresAt: protocol.orderAuth.expiresAt,
+          issuedAt: nowS(),
         },
       );
       // A cancellation signature is a terminal maker decision. Persist the
@@ -271,10 +285,17 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
     if (!admissionBackoff.canAttempt(nowS())) return null;
     let created;
     try {
-      created = await book.createSigned(
-        { order: protocol.order, auth: protocol.orderAuth },
-        managed.token,
-      );
+      created =
+        managed.request === undefined
+          ? await book.createSigned(
+              { order: protocol.order, auth: protocol.orderAuth },
+              managed.token,
+            )
+          : await book.createSignedRestricted(
+              { order: protocol.order, auth: protocol.orderAuth },
+              managed.token,
+              managed.request.shareToken,
+            );
       admissionBackoff.succeeded();
     } catch (error) {
       if (!(error instanceof OrderBookUnavailableError)) throw error;
@@ -309,6 +330,7 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
                 : protocol.cancelProof !== undefined
                   ? { cancel: protocol.cancelProof }
                   : undefined,
+              managed.request?.shareToken,
             );
       return { status: view.status, view };
     } catch (err) {
@@ -372,6 +394,28 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
     }
   }
 
+  /** A taker whose signed proposal was filled and who never locked their
+   *  leg waits out a cooldown before a new request is answered. Two ends
+   *  count: this maker locked and the taker's window to lock has closed, or
+   *  this maker never locked because the taker released the take. A response
+   *  window that ran out with no lock of ours and no release is our miss and
+   *  says nothing about the taker. */
+  function noteTakerNeverLocked(
+    managed: ManagedOrder,
+    rState: LegState | null,
+    walkedAway: boolean,
+  ): void {
+    const requestMode = cfg.requestMode;
+    if (requestMode === null || managed.request === undefined) return;
+    if (managed.protocol?.fillProof === undefined) return;
+    if (rState?.status !== SwapStatus.None) return;
+    const t2 = managed.responderTimeout;
+    const taker = managed.takerQrlAccount;
+    if (t2 === null || taker === null) return;
+    if (managed.lockSentAt === null ? !walkedAway : nowS() < t2) return;
+    state.addCooldown(taker, nowS() + requestMode.cooldownS);
+  }
+
   async function advance(managed: ManagedOrder): Promise<OrderView | null> {
     if (canRetireExpiredUnfundedQuote(managed, nowS())) {
       state.delete(managed.id);
@@ -393,6 +437,17 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
       bookError = error;
     }
     if (view !== null) persistAuthenticatedFillObservation(managed, view);
+    // The moment this maker first saw the taker's release: a cooldown for a
+    // walk-away counts only a release seen before the fill's response window
+    // ended.
+    if (
+      managed.request !== undefined &&
+      managed.request.releaseSeenAt === undefined &&
+      (view?.released === true || protocol?.releaseObserved === true)
+    ) {
+      managed.request.releaseSeenAt = nowS();
+      state.upsert(managed);
+    }
 
     const hashlock = managed.hashlock;
     // Payout credits are read alongside chain state: the deferred half of a
@@ -555,6 +610,7 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
     if (bookStatus === "open" && protocol?.fillProof === undefined) {
       const mid = feed.current(nowS(), managed.asset);
       if (
+        managed.request === undefined &&
         mid !== null &&
         (managed.quotedMidMilli === null ||
           needsReprice(
@@ -616,7 +672,10 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
         selected = undefined;
       }
       if (selected === undefined) {
-        const candidates = await book.intents(managed.id);
+        const candidates = await book.intents(
+          managed.id,
+          privateMakerToken(managed),
+        );
         const selectedNow = earliestValidFillIntent(
           candidates,
           protocol.orderDigest,
@@ -630,10 +689,53 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
                 now: nowS(),
                 orderIssuedAt: protocol.orderAuth.issuedAt,
                 orderExpiresAt: protocol.orderAuth.expiresAt,
+                // A made-to-size order answers its two named accounts only.
+                ...(managed.request === undefined
+                  ? {}
+                  : { allowedTaker: allowedTakerOf(protocol.order) }),
               },
             ),
         );
         if (selectedNow === null) return view;
+
+        // The fill gate runs before the selection reaches disk: a declined
+        // proposal leaves no selected intent behind, which a stored
+        // cancellation could not coexist with.
+        if (managed.request !== undefined && cfg.requestMode !== null) {
+          const limits = cfg.requestMode.assetLimits.get(managed.asset);
+          if (limits === undefined) {
+            throw new Error(`order ${short(managed.id)} has no asset limits`);
+          }
+          const fills = state.fills();
+          const gate = decideFillSelection({
+            inflight: countInFlight(state.all(), managed.id),
+            maxInflight: cfg.requestMode.maxInflight,
+            orderExpiresAt: protocol.orderAuth.expiresAt,
+            nowS: nowS(),
+            orderAssetUnits: BigInt(managed.request.assetUnits),
+            hourUsedAssetUnits: hourUsedUnits(fills, managed.asset, nowS()),
+            daySwaps: daySwapCount(fills, nowS()),
+            hourBudgetAssetUnits: limits.hourBudget,
+            dayMaxSwaps: cfg.requestMode.dayMaxSwaps,
+          });
+          // One account holds one swap at a time: another order of this
+          // maker already in flight for this taker declines the selection.
+          const takerHasSwap = inFlightAccounts(
+            state.all().filter((o) => o.id !== managed.id),
+          ).has(selectedNow.intent.takerQrlAccount.toLowerCase());
+          if (takerHasSwap) {
+            log(
+              `order ${short(managed.id)} proposal declined (taker-in-flight); order cancelled`,
+            );
+            return cancelManaged(managed);
+          }
+          if (gate.decision === "decline") {
+            log(
+              `order ${short(managed.id)} proposal declined (${gate.reason}); order cancelled`,
+            );
+            return cancelManaged(managed);
+          }
+        }
 
         const secret = newSecret();
         const selectedAt = nowS();
@@ -696,9 +798,21 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
             selectedIntent: selected,
             issuedAt,
             respondBy,
+            ...(managed.request === undefined ? {} : { restricted: true }),
           },
         );
-        state.upsert(managed);
+        if (managed.request === undefined) {
+          state.upsert(managed);
+        } else {
+          // The fill spends the hour and day budgets, so the log entry and
+          // the proof reach disk in one write.
+          state.upsertFilled(managed, {
+            orderId: managed.id,
+            asset: managed.asset,
+            at: issuedAt,
+            assetUnits: managed.request.assetUnits,
+          });
+        }
       }
       const filled = await publishFill(managed);
       log(
@@ -716,6 +830,14 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
       protocol?.fillProof !== undefined &&
       nowS() >= protocol.fillProof.auth.expiresAt;
     const sponsorMarginS = Math.ceil(cfg.txTimeoutMs / 1000) + 60;
+    // The taker's own release. A response window that ran out with no lock
+    // of ours and no release is this maker's miss and writes no cooldown.
+    const releaseSeenAt = managed.request?.releaseSeenAt;
+    const responseEndsAt = protocol?.fillProof?.auth.expiresAt;
+    const walkedAway =
+      releaseSeenAt !== undefined &&
+      responseEndsAt !== undefined &&
+      releaseSeenAt < responseEndsAt;
     const decision = decide({
       bookStatus: lifecycleBookStatus,
       released: Boolean(view?.released) || fillResponseExpired,
@@ -733,7 +855,10 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
       resendAfterS: cfg.resendAfterS,
       claimSafetyS: cfg.claimSafetyS,
       lockGraceS: cfg.lockGraceS,
-      sponsorClaims: cfg.sponsorClaims,
+      // A made-to-size order carries its own marker, set when it was signed,
+      // so the switch can change later without changing what the taker was
+      // promised.
+      sponsorClaims: managed.request?.sponsored ?? cfg.sponsorClaims,
       ourInitiator: myAddress(iLeg),
       takerOnInitiatorLeg,
       sponsorMarginS,
@@ -954,6 +1079,7 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
 
       case "refund": {
         if (managed.hashlock === null) break;
+        noteTakerNeverLocked(managed, rState, walkedAway);
         managed.refundSentAt = nowS();
         state.upsert(managed);
         const hash = await sender(iLeg).send(
@@ -1109,6 +1235,7 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
             }
           }
         }
+        noteTakerNeverLocked(managed, rState, walkedAway);
         state.delete(managed.id);
         log(
           `order ${short(managed.id)} ${decision === "finish" ? "settled" : "dropped"}`,
@@ -1393,7 +1520,22 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
           );
         }
       }
-      await refill(views);
+      if (cfg.requestMode === null) await refill(views);
+      else {
+        try {
+          await deps.requestStep?.();
+        } catch (err) {
+          if (
+            err instanceof StateFilePoisonedError ||
+            err instanceof StateLeaseLostError
+          ) {
+            throw err;
+          }
+          // The request step failing must not skip the credit recheck below.
+          errorCount += 1;
+          log("request step error:", err instanceof Error ? err.message : err);
+        }
+      }
       await recheckStrandedCredits();
     } catch (err) {
       errorCount += 1;
@@ -1433,5 +1575,5 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
       control.running = false;
     }
   }
-  return { advance, refill, tick };
+  return { advance, refill, tick, publishSignedOrder };
 }
