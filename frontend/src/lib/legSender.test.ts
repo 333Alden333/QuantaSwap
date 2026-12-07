@@ -12,6 +12,7 @@ import {
 import {
   makeLegSender,
   makePreflightedClaimSender,
+  CLAIM_BALANCE_RECHECK_MS,
   makeSettlementSender,
   type LegSenderHandles,
 } from "./legSender";
@@ -41,10 +42,29 @@ const QRL_GAS_POLICY = `0x${[DELIVERY_GAS_LIMIT, DELIVERY_GAS_RESERVE]
  *  the leg's deliveryGasPolicy(), the QRL identity checks and, on the QRL
  *  leg, qrl_estimateGas. */
 function settlementFetch(
-  options: { policy?: string; qrlEstimate?: string } = {},
+  options: {
+    policy?: string;
+    qrlEstimate?: string;
+    /** One reading, or a sequence served in order (the last one repeats). */
+    qrlBalance?: string | Error | (string | Error)[];
+    ethBalance?: string | Error | (string | Error)[];
+    /** Receives the method of every request, in order. */
+    log?: string[];
+  } = {},
 ): ReturnType<typeof vi.fn> {
+  const queues = {
+    qrl_getBalance: [options.qrlBalance ?? "0xde0b6b3a7640000"].flat(),
+    eth_getBalance: [options.ethBalance ?? "0xde0b6b3a7640000"].flat(),
+  };
+  const nextBalance = (method: "qrl_getBalance" | "eth_getBalance"): string => {
+    const queue = queues[method];
+    const reading = queue.length > 1 ? queue.shift() : queue[0];
+    if (reading === undefined || reading instanceof Error) throw reading ?? new Error("no reading");
+    return reading;
+  };
   return vi.fn(async (_url: unknown, init: RequestInit) => {
     const { method } = JSON.parse(init.body as string) as { method: string };
+    options.log?.push(method);
     const result =
       method === "qrl_chainId"
         ? QRL_LEG.chainIdHex
@@ -52,7 +72,9 @@ function settlementFetch(
           ? { number: "0x0", hash: QRL_LEG.genesisHash }
           : method === "qrl_estimateGas"
             ? (options.qrlEstimate ?? "0x10000")
-            : (options.policy ?? (method === "qrl_call" ? QRL_GAS_POLICY : GAS_POLICY));
+            : method === "qrl_getBalance" || method === "eth_getBalance"
+              ? nextBalance(method)
+              : (options.policy ?? (method === "qrl_call" ? QRL_GAS_POLICY : GAS_POLICY));
     return { ok: true, json: async () => ({ result }) };
   });
 }
@@ -579,5 +601,178 @@ describe("own lock and assign sender with the swap's own account", () => {
     expect(qrl.qrlRequest).toHaveBeenCalledWith(
       expect.objectContaining({ method: "qrl_sendTransaction" }),
     );
+  });
+});
+
+describe("zero-balance claim preflight", () => {
+  const ethClaimProvider = () => {
+    const wait = vi.fn().mockResolvedValue(undefined);
+    const sendTransaction = vi.fn().mockResolvedValue({ hash: `0x${"12".repeat(32)}`, wait });
+    const provider = new BrowserProvider({ request: vi.fn() });
+    provider.getSigner = vi.fn().mockResolvedValue({
+      getAddress: vi.fn().mockResolvedValue(ETH_ACCOUNT),
+      sendTransaction,
+    });
+    const send = vi.fn().mockResolvedValue("0x");
+    const estimateGas = vi.fn().mockResolvedValue(70_000n);
+    provider.send = send;
+    provider.estimateGas = estimateGas;
+    return { provider, sendTransaction, send, estimateGas };
+  };
+
+  const qrlClaimRequest = () =>
+    vi.fn(({ method }: { method: string; params?: unknown[] }): Promise<unknown> => {
+      if (method === "qrl_chainId") return Promise.resolve(QRL_LEG.chainIdHex);
+      if (method === "qrl_getBlockByNumber")
+        return Promise.resolve({ number: "0x0", hash: QRL_LEG.genesisHash });
+      if (method === "qrl_sendTransaction") return Promise.resolve(`0x${"ab".repeat(32)}`);
+      return Promise.reject(new Error("Unexpected wallet request"));
+    });
+
+  const qrlSender = (qrlRequest = qrlClaimRequest()) =>
+    makePreflightedClaimSender({
+      browserProvider: null,
+      ensureSepolia: vi.fn(),
+      qrlAccount: QRL_ACCOUNT,
+      qrlTransport: "extension",
+      qrlRequest,
+    });
+  const ethSender = (provider: BrowserProvider) =>
+    makePreflightedClaimSender({
+      browserProvider: provider,
+      ensureSepolia: vi.fn().mockResolvedValue(undefined),
+      qrlAccount: null,
+      qrlTransport: null,
+      qrlRequest: vi.fn(),
+    });
+  const sentRequests = (qrlRequest: ReturnType<typeof qrlClaimRequest>) =>
+    qrlRequest.mock.calls.filter(([args]) => args.method === "qrl_sendTransaction");
+  const settleRecheck = () => vi.advanceTimersByTimeAsync(CLAIM_BALANCE_RECHECK_MS);
+
+  describe("with a controlled clock", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("stops a QRL claim before asking the wallet when the connected account holds 0 Quanta", async () => {
+      vi.stubGlobal("fetch", settlementFetch({ qrlBalance: "0x0" }));
+      const qrlRequest = qrlClaimRequest();
+      const result = expect(qrlSender(qrlRequest)("qrl", DATA, 0n)).rejects.toThrow(
+        /wallet has 0 Quanta for the fee, so nothing was sent\. Switch to a funded account or add a little Quanta\./,
+      );
+      await settleRecheck();
+      await result;
+      expect(sentRequests(qrlRequest)).toHaveLength(0);
+    });
+
+    it("stops an Ethereum claim before asking the wallet when the connected signer holds 0 ETH", async () => {
+      vi.stubGlobal("fetch", settlementFetch({ ethBalance: "0x0" }));
+      const { provider, sendTransaction } = ethClaimProvider();
+      const result = expect(ethSender(provider)("eth", DATA, 0n)).rejects.toThrow(
+        /0 ETH for the fee, so nothing was sent/,
+      );
+      await settleRecheck();
+      await result;
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+
+    it("sends no code to any endpoint, and runs no guard, when an Ethereum sender holds 0 ETH", async () => {
+      vi.stubGlobal("fetch", settlementFetch({ ethBalance: "0x0" }));
+      const { provider, sendTransaction, send, estimateGas } = ethClaimProvider();
+      const guard = vi.fn();
+      const result = expect(ethSender(provider)("eth", DATA, 0n, guard)).rejects.toThrow(
+        /0 ETH for the fee/,
+      );
+      await settleRecheck();
+      await result;
+      expect(send).not.toHaveBeenCalled();
+      expect(estimateGas).not.toHaveBeenCalled();
+      expect(guard).not.toHaveBeenCalled();
+      expect(sendTransaction).not.toHaveBeenCalled();
+    });
+
+    it("sends no code to any endpoint, and runs no guard, when a QRL sender holds 0 Quanta", async () => {
+      const methods: string[] = [];
+      vi.stubGlobal("fetch", settlementFetch({ qrlBalance: "0x0", log: methods }));
+      const qrlRequest = qrlClaimRequest();
+      const guard = vi.fn();
+      const result = expect(qrlSender(qrlRequest)("qrl", DATA, 0n, guard)).rejects.toThrow(
+        /0 Quanta for the fee/,
+      );
+      await settleRecheck();
+      await result;
+      expect(methods).toContain("qrl_getBalance");
+      expect(methods).not.toContain("qrl_call");
+      expect(methods).not.toContain("qrl_estimateGas");
+      expect(guard).not.toHaveBeenCalled();
+      expect(sentRequests(qrlRequest)).toHaveLength(0);
+    });
+
+    it("lets the claim through when a lagging node reports 0 once and the second reading is funded", async () => {
+      vi.stubGlobal("fetch", settlementFetch({ qrlBalance: ["0x0", "0xde0b6b3a7640000"] }));
+      const qrlRequest = qrlClaimRequest();
+      const result = qrlSender(qrlRequest)("qrl", DATA, 0n);
+      await settleRecheck();
+      await result;
+      expect(sentRequests(qrlRequest)).toHaveLength(1);
+    });
+
+    it("reads a second time only after the wait, and stops when both readings are 0", async () => {
+      const methods: string[] = [];
+      vi.stubGlobal("fetch", settlementFetch({ ethBalance: "0x0", log: methods }));
+      const { provider } = ethClaimProvider();
+      const result = expect(ethSender(provider)("eth", DATA, 0n)).rejects.toThrow(/0 ETH/);
+      await vi.advanceTimersByTimeAsync(CLAIM_BALANCE_RECHECK_MS - 1);
+      expect(methods.filter((m) => m === "eth_getBalance")).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await result;
+      expect(methods.filter((m) => m === "eth_getBalance")).toHaveLength(2);
+    });
+
+    it("lets the claim through when the second reading fails", async () => {
+      vi.stubGlobal(
+        "fetch",
+        settlementFetch({ qrlBalance: ["0x0", new Error("balance rpc offline")] }),
+      );
+      const qrlRequest = qrlClaimRequest();
+      const result = qrlSender(qrlRequest)("qrl", DATA, 0n);
+      await settleRecheck();
+      await result;
+      expect(sentRequests(qrlRequest)).toHaveLength(1);
+    });
+  });
+
+  it("proceeds normally when the advisory balance read fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      settlementFetch({
+        qrlBalance: new Error("balance rpc offline"),
+        ethBalance: new Error("balance rpc offline"),
+      }),
+    );
+    const { provider, sendTransaction } = ethClaimProvider();
+    await makePreflightedClaimSender({
+      browserProvider: provider,
+      ensureSepolia: vi.fn().mockResolvedValue(undefined),
+      qrlAccount: null,
+      qrlTransport: null,
+      qrlRequest: vi.fn(),
+    })("eth", DATA, 0n);
+    expect(sendTransaction).toHaveBeenCalledOnce();
+
+    const qrlRequest = qrlClaimRequest();
+    await makePreflightedClaimSender({
+      browserProvider: null,
+      ensureSepolia: vi.fn(),
+      qrlAccount: QRL_ACCOUNT,
+      qrlTransport: "extension",
+      qrlRequest,
+    })("qrl", DATA, 0n);
+    expect(
+      qrlRequest.mock.calls.filter(([args]) => args.method === "qrl_sendTransaction"),
+    ).toHaveLength(1);
   });
 });

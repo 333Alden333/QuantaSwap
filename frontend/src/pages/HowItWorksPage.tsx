@@ -146,9 +146,16 @@ export function HowItWorksPage() {
           when they were locked.
         </p>
         <p>
-          That means you can receive on a network where you hold nothing for fees. The reference
-          market maker sends your final payout for you as soon as the code is public and pays the
-          fee itself. It has no way to redirect the funds. You can always collect yourself too.
+          That means you can receive on a network where you hold nothing for fees when you take an
+          order. A maker that runs the reference maker software usually sends your final payout for
+          you as soon as the code is public and pays the fee itself, and human makers can submit it
+          for you from the swap screen. The page cannot check that a given maker does this. Nobody
+          can redirect the funds, and you can always collect yourself from any funded wallet before
+          the time shown on the swap screen.
+        </p>
+        <p>
+          Posting your own order requires a small fee balance on both networks: only the maker holds
+          the swap code, so the maker must send the transaction that unlocks the other side.
         </p>
       </Section>
 

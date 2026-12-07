@@ -54,6 +54,7 @@ import {
   type DeferredPayoutTarget,
 } from "@/components/DeferredPayoutPanel";
 import { assertPortableOrderV1CanSign, isQip55QrlAddress } from "@/lib/qip55";
+import { useLegBalance } from "@/hooks/useLegBalance";
 import type { QrlTransport } from "@/hooks/useQrlWallet";
 import { errorMessage, isUserRejection } from "@/utils/errorMessage";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/UI/Card";
@@ -291,8 +292,50 @@ export function PostOrderCard({
   const fromSymbol = direction === "eth->qrl" ? asset.symbol : QRL_LEG.display;
   const toSymbol = direction === "eth->qrl" ? QRL_LEG.display : asset.symbol;
 
+  const ethBalance = useLegBalance("eth", ethAccount);
+  const qrlBalance = useLegBalance("qrl", qrlAccount);
+  // A maker must hold native fee coin on both legs: on the give leg to lock
+  // (or assign), and on the receive leg because only the maker holds the
+  // secret and must send the first claim transaction.
+  const giveLeg: LegKey = direction === "eth->qrl" ? "eth" : "qrl";
+  const receiveLeg: LegKey = direction === "eth->qrl" ? "qrl" : "eth";
+  const missingGiveGas = (giveLeg === "eth" ? ethBalance : qrlBalance) === 0n;
+  const missingReceiveGas = (receiveLeg === "eth" ? ethBalance : qrlBalance) === 0n;
+  const zeroGasWarning =
+    missingGiveGas && missingReceiveGas
+      ? `Posting needs ${ETH_LEG.display} and ${QRL_LEG.display} for fees. Add a little of each, or take an order from the book.`
+      : missingReceiveGas
+        ? receiveLeg === "qrl"
+          ? `Posting needs ${QRL_LEG.display} for fees: you send the first collect transaction yourself. With 0 ${QRL_LEG.display}, take an ask from the order book.`
+          : `Posting needs ${ETH_LEG.display} for fees: you send the first collect transaction yourself. With 0 ${ETH_LEG.display}, take a bid from the order book.`
+        : missingGiveGas
+          ? giveLeg === "qrl"
+            ? `You hold 0 ${QRL_LEG.display}, so you cannot lock or pay fees. Fund this address or switch wallets.`
+            : `You hold 0 ${ETH_LEG.display}, so you cannot lock or pay fees. Fund this address or switch wallets.`
+          : null;
+  const zeroGasBlocked = zeroGasWarning !== null;
+  const zeroGasButtonLabel =
+    missingGiveGas && missingReceiveGas
+      ? "Need fees on both networks to post"
+      : missingReceiveGas
+        ? receiveLeg === "qrl"
+          ? `${QRL_LEG.display} needed for fees to post`
+          : `${ETH_LEG.display} needed for fees to post`
+        : giveLeg === "qrl"
+          ? `${QRL_LEG.display} needed to post`
+          : `${ETH_LEG.display} needed to post`;
+
   const ready = Boolean(ethAccount && qrlAccount && Number(fromAmount) > 0 && Number(toAmount) > 0);
   const signingScheme = orderSigningSchemeForWallet(qrlWalletRdns);
+  // The fold under the button starts open in the state where the button reads
+  // "Use a compatible QRL wallet" (both wallets connected, the QRL wallet
+  // cannot sign orders), because it names the wallets that can. The reader's
+  // own toggle wins afterwards; only that state opens it again.
+  const cannotSign = Boolean(ethAccount && qrlAccount) && signingScheme === null;
+  const [postFoldOpen, setPostFoldOpen] = useState(cannotSign);
+  useEffect(() => {
+    if (cannotSign) setPostFoldOpen(true);
+  }, [cannotSign]);
 
   const publishSignedStage = async (stage: SignedOrderStage) => {
     if (!verifyOrderCapabilities(stage.order, stage.auth, stage.makerToken, stage.shareToken)) {
@@ -414,7 +457,7 @@ export function PostOrderCard({
   };
 
   const post = async () => {
-    if (!ethAccount || !qrlAccount) return;
+    if (!ethAccount || !qrlAccount || zeroGasBlocked) return;
     setError(null);
     setBusy(true);
     try {
@@ -992,13 +1035,17 @@ export function PostOrderCard({
             </span>
           </label>
           {prefund ? (
-            <p className="rounded-md border border-border/60 bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground">
-              Your {fromSymbol} goes into the swap contract right away, so takers can see the order
-              is backed. When someone accepts, your only step is one cheap transaction that names
-              them as the receiver. Until then you can take your funds back at any time. Even if you
-              lose this browser&apos;s data, the funds stay yours and you can take them back after
-              the 48h time runs out (use the lock transaction in your wallet history).
-            </p>
+            <details data-testid="post-lock-details" className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">How locking works</summary>
+              <p className="mt-1 rounded-md border border-border/60 bg-muted/20 p-3 leading-relaxed">
+                Your {fromSymbol} goes into the swap contract right away, so takers can see the
+                order is backed. When someone accepts, your only step is one cheap transaction that
+                names them as the receiver. Until then you can take your funds back at any time.
+                Even if you lose this browser&apos;s data, the funds stay yours and you can take
+                them back after the 48h time runs out (use the lock transaction in your wallet
+                history).
+              </p>
+            </details>
           ) : null}
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <input
@@ -1034,10 +1081,21 @@ export function PostOrderCard({
           ) : null}
         </div>
 
+        {zeroGasWarning !== null ? (
+          <p
+            data-testid="post-zero-gas-warning"
+            className="rounded-md border border-amber-400/40 bg-amber-400/10 p-3 text-xs leading-relaxed text-amber-400"
+          >
+            {zeroGasWarning}
+          </p>
+        ) : null}
+
         <Button
           className="w-full"
           size="lg"
-          disabled={!ready || busy || signingScheme === null || signedStage !== null}
+          disabled={
+            !ready || busy || signingScheme === null || signedStage !== null || zeroGasBlocked
+          }
           onClick={() => void post()}
         >
           <BookPlus className="h-4 w-4" />
@@ -1045,21 +1103,23 @@ export function PostOrderCard({
             ? "Connect both wallets to post"
             : signingScheme === null
               ? "Use a compatible QRL wallet"
-              : !(Number(fromAmount) > 0)
-                ? `Enter the ${fromSymbol} amount`
-                : !(Number(toAmount) > 0)
-                  ? `Enter the ${toSymbol} amount`
-                  : busy
-                    ? stageLabel !== null
-                      ? `${stageLabel}…`
-                      : "Posting…"
-                    : prefund
-                      ? isPrivate
-                        ? "Lock and post private order"
-                        : "Lock and post order"
-                      : isPrivate
-                        ? "Post private order"
-                        : "Post order"}
+              : zeroGasBlocked
+                ? zeroGasButtonLabel
+                : !(Number(fromAmount) > 0)
+                  ? `Enter the ${fromSymbol} amount`
+                  : !(Number(toAmount) > 0)
+                    ? `Enter the ${toSymbol} amount`
+                    : busy
+                      ? stageLabel !== null
+                        ? `${stageLabel}…`
+                        : "Posting…"
+                      : prefund
+                        ? isPrivate
+                          ? "Lock and post private order"
+                          : "Lock and post order"
+                        : isPrivate
+                          ? "Post private order"
+                          : "Post order"}
         </Button>
         {error ? <p className="text-sm break-words text-destructive">{error}</p> : null}
 
@@ -1081,17 +1141,25 @@ export function PostOrderCard({
             }}
           />
         ) : null}
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {prefund
-            ? "Your funds are locked in the swap contract when you post. The swap still completes on both sides, or each side gets its own funds back after the time runs out."
-            : "Posting is free and locks nothing. When a taker accepts, you lock first. The swap then completes on both sides, or each side gets its own funds back after the time runs out."}
-        </p>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          MyQRLWallet signs the complete terms of your order before publishing. Connect MyQRLWallet
-          Extension or the MyQRLWallet web wallet. The signature covers both networks and this
-          version of the contracts. Your browser checks it. No transaction or funds move during
-          signing.
-        </p>
+        <details
+          data-testid="post-happens-details"
+          open={postFoldOpen}
+          onToggle={(event) => setPostFoldOpen(event.currentTarget.open)}
+          className="text-xs text-muted-foreground"
+        >
+          <summary className="cursor-pointer">What happens when you post</summary>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {prefund
+              ? "Your funds are locked in the swap contract when you post. The swap still completes on both sides, or each side gets its own funds back after the time runs out."
+              : "Posting is free and locks nothing. When a taker accepts, you lock first. The swap then completes on both sides, or each side gets its own funds back after the time runs out."}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            MyQRLWallet signs the complete terms of your order before publishing. Connect
+            MyQRLWallet Extension or the MyQRLWallet web wallet. The signature covers both networks
+            and this version of the contracts. Your browser checks it. No transaction or funds move
+            during signing.
+          </p>
+        </details>
       </CardContent>
     </Card>
   );

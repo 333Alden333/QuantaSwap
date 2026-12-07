@@ -1,4 +1,10 @@
-import { isArray, isRecord, requireHex, InvalidInputError } from "@/utils/guards";
+import {
+  isArray,
+  isRecord,
+  requireHex,
+  InvalidAddressError,
+  InvalidInputError,
+} from "@/utils/guards";
 // Read/encode helpers for the HTLC deployed on both legs. Reads go through
 // plain JSON-RPC (qrl_* namespace for the QRL leg, eth_* for Sepolia);
 // writes are encoded here and signed by the user's wallets.
@@ -12,7 +18,13 @@ import {
   legByKey,
   type LegKey,
 } from "../config";
-import { formatQrlAddressFingerprint, isQrlAddress, qToHex } from "./qrlAddress";
+import {
+  formatQrlAddressFingerprint,
+  hexToQ,
+  isHexAddress,
+  isQrlAddress,
+  qToHex,
+} from "./qrlAddress";
 import { decodeQrvmSwap, decodeQrvmUints, encodeQrvmHtlc } from "./qrvmHtlc";
 import { assertQrlNetwork } from "./qrlNetwork";
 import { assertQip55ReadReady, QRVM_ZERO_ADDRESS } from "./qip55";
@@ -294,6 +306,23 @@ export async function getBlockNumber(leg: LegKey): Promise<number> {
   const number = Number(BigInt(requireHex(await fn(method, []))));
   if (!Number.isSafeInteger(number)) throw new InvalidInputError("Unsafe block number");
   return number;
+}
+
+/** Native fee-coin balance (wei / Shor) of `address` on `leg`. */
+export async function getNativeBalance(leg: LegKey, address: string): Promise<bigint> {
+  if (leg === "qrl") {
+    let target: string;
+    try {
+      target = hexToQ(address);
+    } catch {
+      throw new InvalidAddressError("Expected a Q-prefixed or 0x-prefixed 64-byte address");
+    }
+    return BigInt(requireHex(await qrlRpc("qrl_getBalance", [target, "latest"])));
+  }
+  if (!isHexAddress(address)) {
+    throw new InvalidAddressError("Expected a 20-byte Ethereum address");
+  }
+  return BigInt(requireHex(await ethRpc("eth_getBalance", [address, "latest"])));
 }
 
 export type SwapEventKind = "locked" | "assigned" | "claimed" | "refunded";

@@ -22,10 +22,13 @@ import { formatUnits } from "ethers";
 import {
   ETH_ASSETS,
   ETH_ASSET_SYMBOLS,
+  ETH_LEG,
   QRL_LEG,
   type EthAsset,
   type EthAssetSymbol,
+  type LegKey,
 } from "@/config";
+import { useLegBalance } from "@/hooks/useLegBalance";
 import { saveActiveSwap, type ActiveSwap } from "@/lib/activeSwap";
 import { prelockEscrowIssue } from "@/lib/prelock";
 import type { OrderDraft } from "@/components/PostOrderCard";
@@ -185,6 +188,18 @@ export function OrderBookPanel({
   const asset = ETH_ASSETS[pair];
   const signingScheme = orderSigningSchemeForWallet(qrlWalletRdns);
   const orders = book?.orders ?? null;
+  const ethBalance = useLegBalance("eth", ethAccount);
+  const qrlBalance = useLegBalance("qrl", qrlAccount);
+  const pendingPayLeg: LegKey | null =
+    pending === null ? null : pending.direction === "qrl->eth" ? "eth" : "qrl";
+  const pendingReceiveLeg: LegKey | null =
+    pending === null ? null : pending.direction === "qrl->eth" ? "qrl" : "eth";
+  const pendingMissingPayGas =
+    (pendingPayLeg === "eth" && ethBalance === 0n) ||
+    (pendingPayLeg === "qrl" && qrlBalance === 0n);
+  const pendingZeroReceiveGas =
+    (pendingReceiveLeg === "eth" && ethBalance === 0n) ||
+    (pendingReceiveLeg === "qrl" && qrlBalance === 0n);
 
   useEffect(() => {
     if (!pending) {
@@ -409,7 +424,7 @@ export function OrderBookPanel({
   };
 
   const confirmTake = () => {
-    if (!pending) return;
+    if (!pending || pendingMissingPayGas) return;
     const order = pending;
     setPending(null);
     take(order);
@@ -670,11 +685,30 @@ export function OrderBookPanel({
                 signature.
               </p>
             ) : null}
+            {pendingMissingPayGas ? (
+              <p data-testid="take-zero-pay-warning" className="text-xs text-amber-400">
+                {pendingPayLeg === "qrl"
+                  ? `You hold 0 ${QRL_LEG.display}, so you cannot take a bid. To buy ${QRL_LEG.display}, take an ask.`
+                  : asset.address === null
+                    ? `You hold 0 ${ETH_LEG.display} on ${ETH_LEG.name}. Taking an ask needs ${ETH_LEG.display} to lock your side.`
+                    : `You hold 0 ${ETH_LEG.display} on ${ETH_LEG.name}. Taking an ask needs a little ${ETH_LEG.display} for the fee.`}
+              </p>
+            ) : pendingZeroReceiveGas ? (
+              <p
+                data-testid="take-empty-receive-note"
+                className="text-xs leading-relaxed text-identity-accent"
+              >
+                {pendingReceiveLeg === "qrl"
+                  ? `You hold 0 ${QRL_LEG.display} for fees. Makers usually send your payout for you. If yours does not, collect it from a funded account in time.`
+                  : `You hold 0 ${ETH_LEG.display} for fees. Makers usually send your payout for you. If yours does not, collect it from a funded account in time.`}
+              </p>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
                 disabled={
                   !canTake ||
+                  pendingMissingPayGas ||
                   (pending.prelocked === true &&
                     escrow?.id === pending.id &&
                     escrow.issue !== null) ||
@@ -789,6 +823,12 @@ export function OrderBookPanel({
           </p>
           {!ethAccount || !qrlAccount ? (
             <p className="text-xs text-muted-foreground">Connect both wallets to take an order.</p>
+          ) : qrlBalance === 0n && (ethBalance === null || ethBalance > 0n) ? (
+            <p data-testid="book-empty-qrl-tip" className="text-xs text-identity-accent">
+              {asset.address === null
+                ? `0 ${QRL_LEG.display} yet? Take an ask above. Makers usually pay the payout fee.`
+                : `0 ${QRL_LEG.display} yet? Take an ask above. You pay in ${pair} and need a little ${ETH_LEG.display} for the fee. Makers usually pay the payout fee.`}
+            </p>
           ) : null}
           {takeDisabled ? (
             <p className="text-xs text-muted-foreground">

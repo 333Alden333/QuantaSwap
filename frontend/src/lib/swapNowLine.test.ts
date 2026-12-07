@@ -365,6 +365,42 @@ describe("nowLine", () => {
     expect(checking?.text).toBe("Checking whether your maker is still collecting for you.");
     expect(held(45)?.text).toContain("within about a minute,");
   });
+
+  it("shows a calm wait line when the runnable claim wallet holds zero gas", () => {
+    const result = nowLine(
+      base({
+        steps: takerSteps({
+          "lock-responder": { done: true },
+          "claim-responder": { done: true },
+          "claim-initiator": { canRun: true },
+        }),
+        claimGasMissingStepIdx: 3,
+        claimTimeoutS: NOW + 5400,
+      }),
+    );
+    expect(result.line).toEqual({
+      text: `Your maker may collect for you. Or use a funded Sepolia wallet in step 4 below. Collect by ${new Date((NOW + 5400 - 1800) * 1000).toLocaleString()}. From ${new Date((NOW + 5400) * 1000).toLocaleString()} your maker can take the payout back, and it already has your payment.`,
+      tone: "wait",
+    });
+    expect(result.stalled).toBe(false);
+  });
+
+  it("keeps the risk sentences when the collect time is not known yet", () => {
+    const result = nowLine(
+      base({
+        steps: takerSteps({
+          "lock-responder": { done: true },
+          "claim-responder": { done: true },
+          "claim-initiator": { canRun: true },
+        }),
+        claimGasMissingStepIdx: 3,
+      }),
+    );
+    expect(result.line?.text).toContain("The payout has a time limit.");
+    expect(result.line?.text).toContain(
+      "After it passes, your maker can take the payout back, and it already has your payment.",
+    );
+  });
 });
 
 describe("claimHoldWindow", () => {
