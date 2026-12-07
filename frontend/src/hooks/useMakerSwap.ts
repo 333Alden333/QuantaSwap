@@ -13,6 +13,7 @@ import { quoteFor, type TrustedQuote } from "@/lib/quoteBook";
 import { runSwapRequest, type RequestOutcome } from "@/lib/swapRequestFlow";
 import { takeSignedOrder } from "@/components/signedOrderFlow";
 import { errorMessage } from "@/utils/errorMessage";
+import { earlyReleaseCooldownEnds, rememberMadeToSizeTake } from "@/lib/madeToSizeMemo";
 
 export type MakerSwapStatus =
   | { kind: "idle" }
@@ -104,11 +105,23 @@ export function useMakerSwap(args: MakerSwapArgs): MakerSwap {
       }
       case "offline":
         return { kind: "text", text: `${label} is offline.` };
-      case "no-answer":
+      case "no-answer": {
+        // A take this browser left before the maker's answer most likely put
+        // the wallet on the maker's pause. The page cannot know its exact end,
+        // so the text names no time.
+        const taker = latest.current.qrlAccount;
+        const ends = taker === null ? null : earlyReleaseCooldownEnds(runSigner.qrl, taker);
+        if (ends !== null) {
+          return {
+            kind: "text",
+            text: `You cancelled a swap a few minutes ago, so the ${label} is not taking requests from this wallet for now. Try again later.`,
+          };
+        }
         return {
           kind: "text",
           text: `${label} did not answer. Nothing was signed and nothing moved.`,
         };
+      }
       case "busy":
         return {
           kind: "text",
@@ -190,6 +203,9 @@ export function useMakerSwap(args: MakerSwapArgs): MakerSwap {
           onRecovery: (record) => {
             held.swap = record;
             saveActiveSwap(record);
+            if (record.orderId !== null) {
+              rememberMadeToSizeTake(record.orderId, runSigner.qrl, taker.takerQrlAccount);
+            }
           },
         });
         onTaken(swapRecord);

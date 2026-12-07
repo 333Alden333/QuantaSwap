@@ -502,9 +502,11 @@ Safety properties:
   the order is signed and stored with it. The settlement steps honour the
   marker even if `MM_SPONSOR_CLAIMS` changes later.
 - **Cooldown.** A taker whose proposal was filled and who never locked their
-  leg is refused for `MM_REQUEST_COOLDOWN_S`: either the maker locked and the
-  taker's window passed, or the taker released the take before the maker
-  locked. A fill whose response window ran out with no lock of the maker and no
+  leg is refused for a while: for `MM_REQUEST_COOLDOWN_S` (default 24 hours)
+  when the maker locked and the taker's window passed, and for
+  `MM_REQUEST_EARLY_RELEASE_COOLDOWN_S` (default 10 minutes) when the taker
+  released the take before the maker locked. Such an early release also gives
+  back the fill's place in the hour and day budgets. A fill whose response window ran out with no lock of the maker and no
   release writes no cooldown. The list is persisted and bounded.
 - **Budgets survive restarts.** Each fill is recorded in the same write as its
   proof, and the log outlives the order.
