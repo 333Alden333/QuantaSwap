@@ -1030,6 +1030,14 @@ void describe("request mode: the cooldown", () => {
         true,
         "persisted",
       );
+      // The long cooldown: the maker had locked, so it outlasts a day minus a minute.
+      assert.equal(
+        h.state
+          .cooldownAccounts(h.now + 24 * 3600 - 60)
+          .has(h.taker.address.toLowerCase()),
+        true,
+        "the long cooldown applies after the maker locked",
+      );
       h.restart();
       await h.engine.tick(); // a fresh quote
       const again = requestFor(h, {
@@ -1056,8 +1064,18 @@ void describe("request mode: the cooldown", () => {
         h,
         requestFor(h, { direction: "qrl->eth", assetUnits: ETH_001 }),
       );
+      assert.equal(
+        h.state.fills().length,
+        1,
+        "the fill counts while it stands",
+      );
       h.book.release(orderId);
       await h.engine.tick();
+      assert.equal(
+        h.state.fills().length,
+        0,
+        "an early release gives the fill's budget place back",
+      );
       assert.equal(
         h.makerSenders.qrl.sent.filter((s) => s.value > 0n).length,
         0,
@@ -1067,6 +1085,20 @@ void describe("request mode: the cooldown", () => {
       assert.equal(
         h.state.cooldownAccounts(h.now).has(h.taker.address.toLowerCase()),
         true,
+      );
+      // The short cooldown: the maker never locked, so ten minutes, after
+      // which the same taker is served again.
+      h.advance(599);
+      assert.equal(
+        h.state.cooldownAccounts(h.now).has(h.taker.address.toLowerCase()),
+        true,
+        "still refused just before ten minutes",
+      );
+      h.advance(2);
+      assert.equal(
+        h.state.cooldownAccounts(h.now).has(h.taker.address.toLowerCase()),
+        false,
+        "served again after ten minutes",
       );
     } finally {
       await h.close();
