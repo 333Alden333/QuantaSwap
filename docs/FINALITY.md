@@ -295,6 +295,107 @@ head block can be reorganised out together with the claim that created it.
 Withdrawing a credit is a single-chain action and needs no cross-chain finality
 of its own.
 
+### 3.7 Base as the EVM leg
+
+Measured 2026-12-08 from this repository's host against the public endpoints
+(`sepolia.base.org`, `mainnet.base.org`), sampling `latest`, `safe` and
+`finalized` every 20 s for 35 minutes (98 samples per network, no errors). The raw samples and the script are kept outside this
+repository with the measurement notes.
+
+| Quantity | Base Sepolia | Base mainnet |
+|---|---|---|
+| Block time | 0.2 s (Denim upgrade, 2026-11-05) | 0.2 s |
+| `finalized` lag behind `latest` | 864 to 1436 s, median 1147 s | 809 to 1199 s, median 1006 s |
+| `finalized` advances | every ~6.4 min (one L1 epoch), ~1,960 blocks per step | the same |
+| `safe` lag (batch on L1, not yet L1-final) | 14 to 224 s | 12 to 53 s |
+| Longest halt on record | | 116 min (block production outage, 2026-06-25), 20 min the next day |
+
+What this fixes for the policy:
+
+- **Finality source.** Gate on the `finalized` tag, exactly as for Ethereum.
+  `safe` only means the batch is on L1, and an L1 reorg can still drop it;
+  the sequencer's own head is a promise, not settlement. Do not use Base's
+  fast blocks to shorten a gate.
+- **Planning figures.** `Final(Base) = 30 min` (23.9 min worst observed, on
+  Sepolia, plus margin), `Incl(Base) = 2 min`, `Retry(Base) = 5 min`. Base finality is
+  slower than Ethereum's, because it waits for L1 finality and then for the
+  next batch to be finalized.
+- **Halt detection.** A halted Base accepts no transaction at all, neither a
+  claim nor a refund, and `eth_sendRawTransaction` fails. Extend the
+  circuit breaker of section 3.1 to the head: if the `latest` block timestamp
+  is more than 60 s old, stop opening swaps and stop revealing on either leg.
+  The `finalized` stall rule stays as written.
+
+Section 3.4 per direction, with the QRL figures of section 3.4 (pending
+measurement on Testnet V3) and 10 min slack:
+
+| | Base initiator, QRL responder | QRL initiator, Base responder |
+|---|---|---|
+| T2 minimum | 71 min | 91 min |
+| T1 minimum from the formula | 103 min | 88 min |
+| `Final(R) + Retry(R)` (claim margin) | 15 min | 35 min |
+| `Final(I) + Retry(I)` (sponsor margin) | 35 min | 15 min |
+
+Required parameters for a Base pair, one set covering both directions:
+
+| Parameter | Ethereum pair (3.4) | Base pair | Note |
+|---|---|---|---|
+| Responder window T2 | 5400 s | **6000 s** | 91 min worst direction, rounded up |
+| Initiator window T1 | 10800 s | **12000 s**, or **14400 s** if Base is the initiator leg | see the halt note below |
+| Claim safety margin | 1200 s | **2100 s** | Base as the responder leg |
+| Sponsor margin | 1200 s | **2100 s** | Base as the initiator leg |
+| Minimum takeable runway | 12600 s | **14100 s**, 16500 s with T1 = 14400 s | `T1 + claim margin` |
+
+All of them fit the signed-order bounds of section 2.3 (`MAX_INITIATOR_WINDOW_S
+= 14400`), so a Base pair is a parameter change, not a wire change.
+
+**The halt is the case the formula does not cover.** The exposed party is the
+one who must claim on Base after the secret is public on QRL: the responder
+claiming the Base initiator leg. A halt that runs past the Base escrow's
+timeout leaves that claim unsendable while the refund opens as soon as blocks
+resume. With T1 = 2 * T2 = 200 min, the time between the latest safe reveal
+and T1 is about 115 min, no more than the 116 min halt of June 2026.
+T1 = 14400 s (the wire maximum) raises it to about 155 min. If upstream keeps
+T1 = 2 * T2, write the exposure down as a known risk of the Base pair, next to
+A14.
+
+Not yet measured: inclusion latency under load (needs a funded key and a
+sending test), and `finalized` lag across a longer window than 35 minutes.
+The Sepolia worst case is the one sized for; mainnet finalized faster in the
+same window.
+Both belong in the sign-off with the QRL Testnet V3 figures.
+
+### 3.8 Public Base RPC limits
+
+Measured 2026-12-08, bounded (at most 50 concurrent requests for 15 s per
+step, about 0.55 s round trip from this host):
+
+| Endpoint | `eth_getLogs` range | Rate limit | Other reads |
+|---|---|---|---|
+| `sepolia.base.org` | 200 blocks (`-32614 eth_getLogs is limited to a 200 range`) | 25 requests/s per IP (`-32007`), hit at about 30 concurrent requests | `eth_blockNumber`, `eth_getCode` fine up to the rate limit |
+| `mainnet.base.org` | refused at any range, from the first request (`-32011 request limit reached`) | | `eth_blockNumber`, `eth_getCode`, `eth_call`, `eth_getBlockByNumber` fine |
+
+Consequences:
+
+- The 5,000-block credit scans fail outright on the public Base Sepolia RPC.
+  The Base profiles now default to 200 blocks (`ETH_LOG_CHUNK_BLOCKS` in the
+  frontend, `defaultLogChunkBlocks` behind `MM_LOG_CHUNK_BLOCKS` and
+  `TAKER_LOG_CHUNK_BLOCKS`).
+- With 200 ms blocks, the day of `CREDIT_LOOKBACK_MARGIN_S` alone is 432,000
+  blocks, 2,160 queries at 200 blocks: about 20 minutes sequentially, and at
+  least 87 s even at the full rate limit. A first-time USDC recipient always
+  takes the credit path (TAKERS.md), so this is the common case for USDC
+  on Base, not an edge case.
+- So the public endpoints are fine for chain reads and sends, and not usable
+  for log scans. A Base deployment needs a logs endpoint without the cap:
+  a provider plan, or an own node. Routing is already separate
+  (`/rpc/base-sepolia-logs` in the frontend); the maker and taker read logs
+  from `MM_ETH_RPC_URL` / `TAKER_ETH_RPC_URL`.
+- Shortening the lookback margin for 200 ms chains (an hour of clock skew is
+  still generous) would cut the scan by an order of magnitude. That is a
+  change to upstream's reasoning in `getCreditedForSwap`, so it is proposed
+  here and not made.
+
 ## 4. Implemented against required
 
 | Item | Implemented | Required |
@@ -325,6 +426,9 @@ of its own.
 3. Where the reviewed timing policy lives so both clients and the order book read
    one source. `config/protocol-v2.json` is the natural place and currently
    carries chain identity only.
-4. Whether non-finality on Ethereum should also suspend refunds, or only new
-   swaps and reveals. Suspending refunds is the conservative reading and it
+4. Whether non-finality on Ethereum (or a Base halt, section 3.7) should also
+   suspend refunds, or only new swaps and reveals. Suspending refunds is the conservative reading and it
    conflicts with letting in-flight swaps drain.
+5. For a Base pair: T1 = 14400 s against the 116 min halt, or T1 = 2 * T2 with
+   the exposure written down (section 3.7); and the lookback margin on 200 ms
+   chains (section 3.8).

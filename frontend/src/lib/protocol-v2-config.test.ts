@@ -8,8 +8,11 @@ import {
   PROFILE_KEYS,
   SUPPORTED_ETH_CHAIN_IDS,
   assertDeployment,
+  protocolV2Config,
   selectDeploymentConfig,
 } from "./protocol-v2-config";
+import { ETH_LOG_CHUNK_BLOCKS } from "@/config";
+import { CREDIT_LOG_CHUNK_BLOCKS, logChunkBlocks } from "./htlc";
 
 const canonical: Record<string, string> = canonicalJson;
 const BASE_HTLC = "0xe590ba141217b673b6dd0db3ac0cac0f064f7721";
@@ -113,5 +116,13 @@ describe("deployment checks", () => {
     expect(() => {
       assertDeployment({ ...canonical, extra: "x" });
     }).toThrow(/Invalid portable V2/);
+  });
+});
+
+describe("log query width per leg", () => {
+  it("uses the EVM leg's own cap: 5,000 on Sepolia, 200 on Base Sepolia; QRL stays 5,000", () => {
+    expect(logChunkBlocks("qrl")).toBe(CREDIT_LOG_CHUNK_BLOCKS);
+    expect(logChunkBlocks("eth")).toBe(ETH_LOG_CHUNK_BLOCKS);
+    expect(ETH_LOG_CHUNK_BLOCKS).toBe(protocolV2Config.ethChainId === "84532" ? 200 : 5_000);
   });
 });

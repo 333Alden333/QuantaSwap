@@ -11,7 +11,7 @@ import {
   LOCAL_RETAINED_ORDER_BUDGET,
   SIGNED_ORDER_RETENTION_GRACE_S,
 } from "./admission.js";
-import { DEFAULT_LOG_CHUNK_BLOCKS } from "./htlc.js";
+import { defaultLogChunkBlocks } from "./htlc.js";
 import {
   assetInfo,
   isAssetSymbol,
@@ -569,7 +569,10 @@ export function loadConfig(): Config {
     confirmations: envInt("MM_CONFIRMATIONS", 3),
     tickMs,
     netTimeoutMs: envInt("MM_NET_TIMEOUT_MS", 20_000),
-    logChunkBlocks: envInt("MM_LOG_CHUNK_BLOCKS", DEFAULT_LOG_CHUNK_BLOCKS),
+    logChunkBlocks: envInt(
+      "MM_LOG_CHUNK_BLOCKS",
+      defaultLogChunkBlocks(protocolV2Config.ethChainId),
+    ),
     txTimeoutMs: envInt("MM_TX_TIMEOUT_MS", 180_000),
     resendAfterS: envInt("MM_RESEND_AFTER_S", 240),
     claimSafetyS: envInt("MM_CLAIM_SAFETY_S", 600),

@@ -14,6 +14,7 @@ import type { EventFragment } from "ethers";
 import {
   ETH_LEG,
   ETH_LOGS_RPC,
+  ETH_LOG_CHUNK_BLOCKS,
   PRELOCK_INITIATOR_TIMEOUT_S,
   QRL_LEG,
   legByKey,
@@ -420,10 +421,15 @@ export function decodeCreditedAmount(leg: LegKey, data: unknown): bigint | null 
   return BigInt(data);
 }
 
-/** Widest block range one log query may span. Public endpoints refuse a
+/** Widest block range one QRL log query may span. Public endpoints refuse a
  *  wide range (50,000 blocks on one, less on another); 5,000 is accepted by
- *  both. */
+ *  both. The EVM leg's width is per chain (ETH_LOG_CHUNK_BLOCKS in config). */
 export const CREDIT_LOG_CHUNK_BLOCKS = 5_000;
+
+/** Widest block range of one log query on a leg. */
+export function logChunkBlocks(leg: LegKey): number {
+  return leg === "qrl" ? CREDIT_LOG_CHUNK_BLOCKS : ETH_LOG_CHUNK_BLOCKS;
+}
 
 /** Subtracted from a caller's "began no earlier than" time so clock skew
  *  between the browser and the chain cannot cut a real event out of the
@@ -597,8 +603,9 @@ async function scanLogs(
     notBeforeS === undefined ? 0 : await scanStartBlock(leg, notBeforeS, head),
   );
   const entries: Record<string, unknown>[] = [];
-  for (let from = start; from <= head; from += CREDIT_LOG_CHUNK_BLOCKS) {
-    const to = Math.min(head, from + CREDIT_LOG_CHUNK_BLOCKS - 1);
+  const chunk = logChunkBlocks(leg);
+  for (let from = start; from <= head; from += chunk) {
+    const to = Math.min(head, from + chunk - 1);
     const params = [
       {
         address: cfg.htlc,

@@ -8,6 +8,8 @@ interface EvmLegMeta {
   name: string;
   rpc: string;
   logsRpc: string;
+  /** Widest eth_getLogs range the logs endpoint accepts. */
+  logChunkBlocks: number;
   explorer: string;
 }
 const EVM_LEGS: Record<string, EvmLegMeta> = {
@@ -15,12 +17,18 @@ const EVM_LEGS: Record<string, EvmLegMeta> = {
     name: "Sepolia",
     rpc: "/rpc/sepolia",
     logsRpc: "/rpc/sepolia-logs",
+    logChunkBlocks: 5_000,
     explorer: "https://sepolia.etherscan.io",
   },
   "84532": {
     name: "Base Sepolia",
     rpc: "/rpc/base-sepolia",
     logsRpc: "/rpc/base-sepolia-logs",
+    // sepolia.base.org answers "eth_getLogs is limited to a 200 range"
+    // (measured 2026-12-08). With 200 ms blocks a day is 432,000 blocks, so
+    // a credit scan here is thousands of queries: production routes
+    // /rpc/base-sepolia-logs to an endpoint without the cap and raises this.
+    logChunkBlocks: 200,
     explorer: "https://sepolia.basescan.org",
   },
 };
@@ -88,6 +96,7 @@ export {
 // endpoint, which serves them from genesis. Everything else stays on the
 // main Sepolia RPC.
 export const ETH_LOGS_RPC = EVM_LEG.logsRpc;
+export const ETH_LOG_CHUNK_BLOCKS = EVM_LEG.logChunkBlocks;
 
 export type LegKey = "qrl" | "eth";
 
