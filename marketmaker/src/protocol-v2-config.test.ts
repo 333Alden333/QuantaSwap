@@ -8,6 +8,7 @@ import {
   assertDeployment,
   selectDeploymentConfig,
 } from "./protocol-v2-config.js";
+import { DEFAULT_LOG_CHUNK_BLOCKS, defaultLogChunkBlocks } from "./htlc.js";
 
 const readJson = (path: string): unknown =>
   JSON.parse(
@@ -161,5 +162,13 @@ void describe("deployment checks", async () => {
     assert.throws(() => {
       assertDeployment({ ...canonical, extra: "x" });
     }, /Invalid portable V2/);
+  });
+});
+
+void describe("log query width per EVM leg", async () => {
+  await it("narrows to the 200-block cap of the public Base Sepolia RPC and keeps 5,000 elsewhere", () => {
+    assert.equal(defaultLogChunkBlocks("84532"), 200);
+    assert.equal(defaultLogChunkBlocks("11155111"), DEFAULT_LOG_CHUNK_BLOCKS);
+    assert.equal(DEFAULT_LOG_CHUNK_BLOCKS, 5_000);
   });
 });

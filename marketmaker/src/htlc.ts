@@ -194,6 +194,22 @@ export interface LegRpc {
  *  (50,000 blocks on one, less on another); 5,000 is accepted by both. */
 export const DEFAULT_LOG_CHUNK_BLOCKS = 5_000;
 
+/** Log query width the public RPC of an EVM leg accepts, where it is lower
+ *  than DEFAULT_LOG_CHUNK_BLOCKS. sepolia.base.org answers "eth_getLogs is
+ *  limited to a 200 range" (measured 2026-12-08). Since the Denim upgrade
+ *  (2026-11-05) Base seals a block every 200 ms, so the day of lookback
+ *  margin alone is 432,000 blocks: 2,160 queries at this width. Use a logs
+ *  endpoint without this cap (MM_ETH_RPC_URL) for anything beyond testing. */
+const PUBLIC_RPC_LOG_CHUNK_BLOCKS: Readonly<Record<string, number>> = {
+  "84532": 200,
+};
+
+/** Default log query width for a deployment whose EVM leg is `ethChainId`.
+ *  The knob is shared by both legs, so the narrower width applies to both. */
+export function defaultLogChunkBlocks(ethChainId: string): number {
+  return PUBLIC_RPC_LOG_CHUNK_BLOCKS[ethChainId] ?? DEFAULT_LOG_CHUNK_BLOCKS;
+}
+
 /** Margin subtracted from a caller's "not locked before" time so clock skew
  *  between this host and the chain cannot cut a real lock out of the range.
  *  A day is cheap: it adds one or two chunks. */

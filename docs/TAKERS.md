@@ -68,8 +68,9 @@ the maker then walks away.
    credits the amount and the client collects it by itself. Once the address
    holds USDC a transfer needs about 33,000 and the payout is delivered inside
    the claim. Finding which swap left a credit means walking `eth_getLogs` in
-   chunks of `TAKER_LOG_CHUNK_BLOCKS` blocks (default 5000), so the Ethereum
-   RPC must answer log queries of at least that many blocks.
+   chunks of `TAKER_LOG_CHUNK_BLOCKS` blocks (default 5000; 200 on the Base
+   Sepolia profile, the cap of the public endpoint), so the Ethereum RPC must
+   answer log queries of at least that many blocks.
 
 Every irreversible step runs through one pure decision function
 (`marketmaker/src/taker-policy.ts`) and every piece of recovery material is
