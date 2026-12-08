@@ -1,7 +1,12 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { Web3 } from "@theqrl/web3";
-import { encodeQrvmHtlc, decodeQrvmSwap } from "./qrvmHtlc.js";
+import {
+  encodeQrvmHtlc,
+  decodeQrvmSwap,
+  qrvmEventTopic,
+  qrvmSelector,
+} from "./qrvmHtlc.js";
 import { assertQrlRuntime } from "./htlc.js";
 import { protocolV2Config } from "./protocol-v2-config.js";
 
@@ -67,6 +72,39 @@ describe("market-maker QRVM codec", () => {
   });
 });
 
+void describe("market-maker QRVM selectors", () => {
+  void it("uses the selectors Hyperion 0.4.0 compiled into HTLCv3", () => {
+    // methodIdentifiers of the qualified QRL artifact: the first 4 bytes of
+    // the Keccak-512 hash of each signature.
+    const compiled = [
+      ["lockNative", [h, a, "123"], "52b5fbe3"],
+      ["lockNativeOpen", [h, "123"], "4b008293"],
+      ["assign", [h, a], "4bd306d6"],
+      ["claim", [h, h], "c5816094"],
+      ["refund", [h], "308c2952"],
+      ["release", [h], "b0219f37"],
+      ["getSwap", [h], "48b27f81"],
+      ["creditOf", [a, a], "65e0cfbe"],
+      ["outstandingCredit", [a], "946ad67c"],
+      ["deliveryGasPolicy", [], "f150fe40"],
+    ] as const;
+    for (const [method, values, selector] of compiled) {
+      assert.equal(
+        encodeQrvmHtlc(method, values).slice(0, 10),
+        `0x${selector}`,
+        method,
+      );
+    }
+    assert.equal(qrvmSelector("claim(bytes32,bytes32)"), "0xc5816094");
+    assert.equal(
+      qrvmEventTopic("PayoutCredited(address,address,bytes32,uint256)"),
+      web3.qrl.abi.encodeEventSignature(
+        "PayoutCredited(address,address,bytes32,uint256)",
+      ),
+    );
+  });
+});
+
 describe("market-maker v3 network identity", () => {
   const leg = { ns: "qrl" as const, url: "https://rpc.example", htlc: a };
   it("checks chain and genesis before v3 reads and refuses a changed endpoint", async () => {
@@ -78,12 +116,16 @@ describe("market-maker v3 network identity", () => {
         return new Response(
           JSON.stringify({
             result:
-              request.method === "qrl_chainId" ? "0x301825" : { hash: genesis },
+              request.method === "qrl_chainId" ? "0x301826" : { hash: genesis },
           }),
         );
       };
       await assertQrlRuntime(leg);
-      genesis = `0x${"0".repeat(64)}`;
+      // Block 0 of the network before, a 32-byte hash.
+      genesis =
+        "0xd15407991193e6c23b733dc6bf9c628deaff8f9b6e252aa0d60030952b3e3ea4";
+      await assert.rejects(assertQrlRuntime(leg), /chain or genesis mismatch/);
+      genesis = `0x${"0".repeat(128)}`;
       await assert.rejects(assertQrlRuntime(leg), /chain or genesis mismatch/);
     } finally {
       globalThis.fetch = original;
