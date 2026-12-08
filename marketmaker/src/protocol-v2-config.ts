@@ -1,4 +1,4 @@
-import { hasStringFields } from "./guards.js";
+import { hasStringFields, isRecord } from "./guards.js";
 import { readFileSync } from "node:fs";
 // Deployment profile selection. Unset QS_PROFILE loads the canonical
 // config/protocol-v2.json (the Sepolia pair), so existing operators see no
@@ -8,14 +8,30 @@ const profileName = process.env.QS_PROFILE ?? "";
 if (profileName !== "" && !/^[a-z0-9][a-z0-9-]{0,47}$/.test(profileName))
   throw new Error("QS_PROFILE must be a plain profile name");
 export const DEPLOYMENT_PROFILE = profileName === "" ? "default" : profileName;
-const config: unknown = JSON.parse(
-  readFileSync(
-    profileName === ""
-      ? new URL("../../config/protocol-v2.json", import.meta.url)
-      : new URL(`../../config/profiles/${profileName}.json`, import.meta.url),
-    "utf8",
-  ),
+const readConfig = (url: URL): unknown => JSON.parse(readFileSync(url, "utf8"));
+const canonicalConfig = readConfig(
+  new URL("../../config/protocol-v2.json", import.meta.url),
 );
+/** A profile names only its EVM leg. The QRL leg (chain, block 0, escrow)
+ *  always comes from config/protocol-v2.json, so a QRL redeploy written
+ *  there by scripts/set-qrl-htlc.mjs reaches every profile at once. */
+const PROFILE_KEYS = ["networkName", "ethChainId", "ethHtlc"] as const;
+function selectConfig(): unknown {
+  if (profileName === "") return canonicalConfig;
+  const overlay = readConfig(
+    new URL(`../../config/profiles/${profileName}.json`, import.meta.url),
+  );
+  if (
+    !hasStringFields(overlay, PROFILE_KEYS) ||
+    Object.keys(overlay).length !== PROFILE_KEYS.length ||
+    !isRecord(canonicalConfig)
+  )
+    throw new Error(
+      "A deployment profile names exactly networkName, ethChainId and ethHtlc",
+    );
+  return { ...canonicalConfig, ...overlay };
+}
+const config: unknown = selectConfig();
 
 const keys = [
   "version",
