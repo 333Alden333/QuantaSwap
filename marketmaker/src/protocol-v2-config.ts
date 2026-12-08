@@ -1,8 +1,18 @@
 import { hasStringFields } from "./guards.js";
 import { readFileSync } from "node:fs";
+// Deployment profile selection. Unset QS_PROFILE loads the canonical
+// config/protocol-v2.json (the Sepolia pair), so existing operators see no
+// change. A named profile loads config/profiles/<name>.json; each profile is
+// one EVM leg paired with QRL and forms its own portable V2 signing domain.
+const profileName = process.env.QS_PROFILE ?? "";
+if (profileName !== "" && !/^[a-z0-9][a-z0-9-]{0,47}$/.test(profileName))
+  throw new Error("QS_PROFILE must be a plain profile name");
+export const DEPLOYMENT_PROFILE = profileName === "" ? "default" : profileName;
 const config: unknown = JSON.parse(
   readFileSync(
-    new URL("../../config/protocol-v2.json", import.meta.url),
+    profileName === ""
+      ? new URL("../../config/protocol-v2.json", import.meta.url)
+      : new URL(`../../config/profiles/${profileName}.json`, import.meta.url),
     "utf8",
   ),
 );
@@ -32,9 +42,13 @@ export const protocolV2Config = config;
  *  because portable wire V2 signs both HTLC addresses into every order and
  *  the settlement gas rule differs. */
 export const HTLC_INTERFACE = "v3";
+
+/** EVM legs this build may pair with QRL: Ethereum Sepolia and Base
+ *  Sepolia. Testnet only; mainnet chain IDs join after the real-value gates. */
+export const SUPPORTED_ETH_CHAIN_IDS: readonly string[] = ["11155111", "84532"];
 if (
   protocolV2Config.version !== "2" ||
-  protocolV2Config.ethChainId !== "11155111" ||
+  !SUPPORTED_ETH_CHAIN_IDS.includes(protocolV2Config.ethChainId) ||
   protocolV2Config.qrlChainId !== "32382" ||
   protocolV2Config.qrlGenesisHash !==
     "0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7"

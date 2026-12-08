@@ -1,5 +1,24 @@
 import { isRecord } from "@/utils/guards";
-import rawConfig from "../../../config/protocol-v2.json";
+import defaultConfig from "../../../config/protocol-v2.json";
+
+// Deployment profile selection (build time). Unset VITE_QS_PROFILE builds
+// against the canonical config/protocol-v2.json (the Sepolia pair). A named
+// profile selects config/profiles/<name>.json; each profile is one EVM leg
+// paired with QRL and forms its own portable V2 signing domain.
+const profileFiles: Record<string, unknown> = import.meta.glob("../../../config/profiles/*.json", {
+  eager: true,
+  import: "default",
+});
+const profileName: unknown = import.meta.env.VITE_QS_PROFILE ?? "";
+if (
+  typeof profileName !== "string" ||
+  (profileName !== "" && !/^[a-z0-9][a-z0-9-]{0,47}$/.test(profileName))
+)
+  throw new Error("VITE_QS_PROFILE must be a plain profile name");
+export const DEPLOYMENT_PROFILE = profileName === "" ? "default" : profileName;
+const rawConfig: unknown =
+  profileName === "" ? defaultConfig : profileFiles[`../../../config/profiles/${profileName}.json`];
+if (rawConfig === undefined) throw new Error(`Unknown deployment profile ${profileName}`);
 
 const keys = [
   "version",
@@ -29,9 +48,13 @@ export const protocolV2Config = config;
  *  because portable wire V2 signs both HTLC addresses into every order and
  *  the settlement gas rule differs. */
 export const HTLC_INTERFACE = "v3";
+
+/** EVM legs this build may pair with QRL: Ethereum Sepolia and Base
+ *  Sepolia. Testnet only; mainnet chain IDs join after the real-value gates. */
+export const SUPPORTED_ETH_CHAIN_IDS: readonly string[] = ["11155111", "84532"];
 if (
   protocolV2Config.version !== "2" ||
-  protocolV2Config.ethChainId !== "11155111" ||
+  !SUPPORTED_ETH_CHAIN_IDS.includes(protocolV2Config.ethChainId) ||
   protocolV2Config.qrlChainId !== "32382" ||
   protocolV2Config.qrlGenesisHash !==
     "0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7"
