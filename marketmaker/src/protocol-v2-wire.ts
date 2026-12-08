@@ -173,8 +173,10 @@ function exactKeys(
 
 export function assertV2Deployment(): void {
   if (
-    !/^eip155:11155111:0x[0-9a-f]{40}$/.test(ORDER_V2_DOMAIN.ethHtlc) ||
-    /^eip155:11155111:0x0{40}$/.test(ORDER_V2_DOMAIN.ethHtlc) ||
+    ORDER_V2_DOMAIN.ethHtlc !==
+      `eip155:${ORDER_V2_DOMAIN.ethChainId}:${ORDER_V2_DOMAIN.ethHtlc.slice(-42)}` ||
+    !/^eip155:[1-9][0-9]*:0x[0-9a-f]{40}$/.test(ORDER_V2_DOMAIN.ethHtlc) ||
+    /:0x0{40}$/.test(ORDER_V2_DOMAIN.ethHtlc) ||
     !/^Q[0-9a-f]{128}$/.test(ORDER_V2_DOMAIN.qrlHtlc) ||
     /^Q0+$/.test(ORDER_V2_DOMAIN.qrlHtlc)
   ) {
