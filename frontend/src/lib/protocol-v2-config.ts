@@ -1,5 +1,24 @@
 import { isRecord } from "@/utils/guards";
-import rawConfig from "../../../config/protocol-v2.json";
+import defaultConfig from "../../../config/protocol-v2.json";
+
+// Deployment profile selection (build time). Unset VITE_QS_PROFILE builds
+// against the canonical config/protocol-v2.json (the Sepolia pair). A named
+// profile selects config/profiles/<name>.json; each profile is one EVM leg
+// paired with QRL and forms its own portable V2 signing domain.
+const profileFiles: Record<string, unknown> = import.meta.glob("../../../config/profiles/*.json", {
+  eager: true,
+  import: "default",
+});
+const profileName: unknown = import.meta.env.VITE_QS_PROFILE ?? "";
+if (
+  typeof profileName !== "string" ||
+  (profileName !== "" && !/^[a-z0-9][a-z0-9-]{0,47}$/.test(profileName))
+)
+  throw new Error("VITE_QS_PROFILE must be a plain profile name");
+export const DEPLOYMENT_PROFILE = profileName === "" ? "default" : profileName;
+const rawConfig: unknown =
+  profileName === "" ? defaultConfig : profileFiles[`../../../config/profiles/${profileName}.json`];
+if (rawConfig === undefined) throw new Error(`Unknown deployment profile ${profileName}`);
 
 const keys = [
   "version",
@@ -29,9 +48,13 @@ export const protocolV2Config = config;
  *  because portable wire V2 signs both HTLC addresses into every order and
  *  the settlement gas rule differs. */
 export const HTLC_INTERFACE = "v3";
+
+/** EVM legs this build may pair with QRL: Ethereum Sepolia and Base
+ *  Sepolia. Testnet only; mainnet chain IDs join after the real-value gates. */
+export const SUPPORTED_ETH_CHAIN_IDS: readonly string[] = ["11155111", "84532"];
 if (
   protocolV2Config.version !== "2" ||
-  protocolV2Config.ethChainId !== "11155111" ||
+  !SUPPORTED_ETH_CHAIN_IDS.includes(protocolV2Config.ethChainId) ||
   protocolV2Config.qrlChainId !== "3151910" ||
   protocolV2Config.qrlGenesisHash !==
     "0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10"
