@@ -9,16 +9,31 @@ const profileFiles: Record<string, unknown> = import.meta.glob("../../../config/
   eager: true,
   import: "default",
 });
-const profileName: unknown = import.meta.env.VITE_QS_PROFILE ?? "";
+const requestedProfile: unknown = import.meta.env.VITE_QS_PROFILE ?? "";
 if (
-  typeof profileName !== "string" ||
-  (profileName !== "" && !/^[a-z0-9][a-z0-9-]{0,47}$/.test(profileName))
+  typeof requestedProfile !== "string" ||
+  (requestedProfile !== "" && !/^[a-z0-9][a-z0-9-]{0,47}$/.test(requestedProfile))
 )
   throw new Error("VITE_QS_PROFILE must be a plain profile name");
+const profileName: string = requestedProfile;
 export const DEPLOYMENT_PROFILE = profileName === "" ? "default" : profileName;
-const rawConfig: unknown =
-  profileName === "" ? defaultConfig : profileFiles[`../../../config/profiles/${profileName}.json`];
-if (rawConfig === undefined) throw new Error(`Unknown deployment profile ${profileName}`);
+/** A profile names only its EVM leg. The QRL leg (chain, block 0, escrow)
+ *  always comes from config/protocol-v2.json, so a QRL redeploy written
+ *  there by scripts/set-qrl-htlc.mjs reaches every profile at once. */
+const PROFILE_KEYS = ["networkName", "ethChainId", "ethHtlc"] as const;
+function selectConfig(): unknown {
+  if (profileName === "") return defaultConfig;
+  const overlay = profileFiles[`../../../config/profiles/${profileName}.json`];
+  if (overlay === undefined) throw new Error(`Unknown deployment profile ${profileName}`);
+  if (
+    !isRecord(overlay) ||
+    Object.keys(overlay).length !== PROFILE_KEYS.length ||
+    !PROFILE_KEYS.every((key) => typeof overlay[key] === "string")
+  )
+    throw new Error("A deployment profile names exactly networkName, ethChainId and ethHtlc");
+  return { ...defaultConfig, ...overlay };
+}
+const rawConfig: unknown = selectConfig();
 
 const keys = [
   "version",
