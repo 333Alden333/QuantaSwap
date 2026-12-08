@@ -1,6 +1,32 @@
 import { isArray, isRecord } from "./utils/guards";
 /// <reference types="vite/client" />
-import deployment from "../../config/protocol-v2.json";
+import { protocolV2Config as deployment } from "./lib/protocol-v2-config";
+
+// Per-chain display and proxy metadata for the EVM leg. The active
+// deployment profile (lib/protocol-v2-config.ts) selects the chain.
+interface EvmLegMeta {
+  name: string;
+  rpc: string;
+  logsRpc: string;
+  explorer: string;
+}
+const EVM_LEGS: Record<string, EvmLegMeta> = {
+  "11155111": {
+    name: "Sepolia",
+    rpc: "/rpc/sepolia",
+    logsRpc: "/rpc/sepolia-logs",
+    explorer: "https://sepolia.etherscan.io",
+  },
+  "84532": {
+    name: "Base Sepolia",
+    rpc: "/rpc/base-sepolia",
+    logsRpc: "/rpc/base-sepolia-logs",
+    explorer: "https://sepolia.basescan.org",
+  },
+};
+const EVM_LEG = EVM_LEGS[deployment.ethChainId];
+if (EVM_LEG === undefined)
+  throw new Error(`No EVM leg metadata for chain ${deployment.ethChainId}`);
 
 // `confirmations`: extra block depth a counterparty lock must reach
 // before this client acts on it irreversibly (taker locking, maker
@@ -29,17 +55,17 @@ export const QRL_LEG = {
 
 export const ETH_LEG = {
   key: "eth" as const,
-  name: "Sepolia",
+  name: EVM_LEG.name,
   // The chain's native coin; ERC-20 legs carry their asset on the order
   // and the persisted swap (see lib/assetRegistry.ts).
   asset: "ETH",
   display: "ETH",
   chainIdHex: `0x${BigInt(deployment.ethChainId).toString(16)}`,
   htlc: deployment.ethHtlc,
-  rpc: "/rpc/sepolia",
+  rpc: EVM_LEG.rpc,
   confirmations: 0,
-  explorerTx: "https://sepolia.etherscan.io/tx/",
-  explorerAddress: "https://sepolia.etherscan.io/address/",
+  explorerTx: `${EVM_LEG.explorer}/tx/`,
+  explorerAddress: `${EVM_LEG.explorer}/address/`,
 };
 
 // New deployments never adopt prior-chain swap secrets, orders, or stages.
@@ -61,7 +87,7 @@ export {
 // scans ("archive request"), so event lookups go to the EF's ethpandaops
 // endpoint, which serves them from genesis. Everything else stays on the
 // main Sepolia RPC.
-export const ETH_LOGS_RPC = "/rpc/sepolia-logs";
+export const ETH_LOGS_RPC = EVM_LEG.logsRpc;
 
 export type LegKey = "qrl" | "eth";
 
