@@ -130,7 +130,9 @@ const MIN_RESPONDER_RUNWAY_AFTER_RESPONSE_S = 600;
 // Matches the browser client's prelock runway floor.
 const MIN_PRELOCK_RUNWAY_S = 9_000;
 const ETH_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-const CAIP_ETH_ADDRESS_RE = /^eip155:11155111:(0x[0-9a-fA-F]{40})$/;
+const CAIP_ETH_ADDRESS_RE = new RegExp(
+  `^eip155:${ORDER_V1_DEPLOYMENT.ethChainId}:(0x[0-9a-fA-F]{40})$`,
+);
 // Portable V2 binds the full 64-byte QRL identity.
 const QRL_ADDRESS_RE = /^Q[0-9a-fA-F]{128}$/;
 const AMOUNT_RE = /^(?:0|[1-9][0-9]{0,29})$/;
