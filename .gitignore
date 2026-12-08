@@ -22,3 +22,5 @@ marketmaker/secrets/
 marketmaker/backups/
 # Measurement output from scripts/measure-qrl-settlement.js
 qrl-settlement-measurement.json
+# Local test-only deployment profiles (anvil forks); never tracked
+config/profiles/local-*.json
