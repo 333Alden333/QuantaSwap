@@ -7,6 +7,7 @@ COPY server/tsconfig.json ./
 COPY server/src ./src
 COPY config/protocol-v2.json /app/config/protocol-v2.json
 COPY config/protocol-v2-vectors.json /app/config/protocol-v2-vectors.json
+COPY config/profiles/base-sepolia.json /app/config/profiles/base-sepolia.json
 RUN npm run build
 
 FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runtime
