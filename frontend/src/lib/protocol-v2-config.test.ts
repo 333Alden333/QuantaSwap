@@ -15,7 +15,7 @@ import { ETH_LOG_CHUNK_BLOCKS } from "@/config";
 import { CREDIT_LOG_CHUNK_BLOCKS, logChunkBlocks } from "./htlc";
 
 const canonical: Record<string, string> = canonicalJson;
-const BASE_HTLC = "0xe590ba141217b673b6dd0db3ac0cac0f064f7721";
+const BASE_HTLC = "0xba5e000000000000000000000000000000000001";
 const overlay = (fields: Record<string, unknown> = {}) => ({
   networkName: "Base Sepolia",
   ethChainId: "84532",
