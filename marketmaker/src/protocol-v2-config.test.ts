@@ -27,7 +27,7 @@ const INHERITED_KEYS = [
 ] as const;
 const canonical = deployment(readJson("protocol-v2.json"));
 const baseSepolia = readJson("profiles/base-sepolia.json");
-const BASE_HTLC = "0xe590ba141217b673b6dd0db3ac0cac0f064f7721";
+const BASE_HTLC = "0xba5e000000000000000000000000000000000001";
 const overlay = (fields: Record<string, string>) => ({
   networkName: "Base Sepolia",
   ethChainId: "84532",
