@@ -297,18 +297,41 @@ of its own.
 
 ### 3.7 Base as the EVM leg
 
-Measured 2026-12-08 from this repository's host against the public endpoints
+Measured from this repository's host against the public endpoints
 (`sepolia.base.org`, `mainnet.base.org`), sampling `latest`, `safe` and
-`finalized` every 20 s for 35 minutes (98 samples per network, no errors). The raw samples and the script are kept outside this
-repository with the measurement notes.
+`finalized`: a 35-minute run on 2026-12-08 (20 s interval), and a 24-hour run
+from 2026-12-09 20:04 UTC to 2026-12-10 20:04 UTC (30 s interval, about 2,620
+samples per network). The 24-hour run lost 51 minutes (2026-12-09 20:28 to 21:19
+UTC) to a local network outage, failing on both networks at once, so it covers
+23.1 hours. The raw samples and the script are kept outside this repository with
+the measurement notes.
 
 | Quantity | Base Sepolia | Base mainnet |
 |---|---|---|
 | Block time | 0.2 s (Denim upgrade, 2026-11-05) | 0.2 s |
-| `finalized` lag behind `latest` | 864 to 1436 s, median 1147 s | 809 to 1199 s, median 1006 s |
-| `finalized` advances | every ~6.4 min (one L1 epoch), ~1,960 blocks per step | the same |
-| `safe` lag (batch on L1, not yet L1-final) | 14 to 224 s | 12 to 53 s |
+| `finalized` lag behind `latest`, 24 h | p50 19.3 min, p99 31.6 min, max 42.2 min | p50 17.0 min, p99 31.1 min, max 32.8 min |
+| Share of samples with lag over 30 min | 1.1 % | 1.6 % |
+| `finalized` advances | every ~6.4 min (one L1 epoch), median ~1,960 blocks per step | the same |
+| `safe` lag (batch on L1, not yet L1-final), 24 h | p50 112 s, max 325 s | p50 34 s, max 82 s |
+| Inclusion under load (2026-12-09, 110 transactions) | 110/110 in 2 to 19 blocks, at most 3.8 s | not measured (needs funds) |
 | Longest halt on record | | 116 min (block production outage, 2026-06-25), 20 min the next day |
+
+Notes on the 24-hour figures:
+
+- The Sepolia maximum is real. On 2026-12-10 from 13:42 UTC `finalized` stood
+  still for about 12 minutes and then advanced 11,703 blocks (39 min of blocks)
+  in one step. Lag over 30 min came in two such spells, the longest 12 minutes.
+- The public mainnet endpoint is load balanced, and 9 times in 24 hours a
+  single response came from a backend whose `finalized` was up to 3,822 blocks
+  (13 min) behind the previous response; the next response was current again.
+  Those readings are excluded above (lag computed against the highest
+  `finalized` seen so far); with them the raw mainnet maximum is 45.1 min. A
+  client must never let `finalized` go backwards (keep the highest value seen,
+  and pin hashes as in section 3.1), or a stale backend looks like a finality
+  stall and trips the circuit breaker.
+- Time from a block's appearance to its finalization (the `Final` of section
+  3.4, as opposed to the lag at a random instant) had the same worst case:
+  42.2 min on Sepolia, 33.2 min on mainnet.
 
 What this fixes for the policy:
 
@@ -316,54 +339,57 @@ What this fixes for the policy:
   `safe` only means the batch is on L1, and an L1 reorg can still drop it;
   the sequencer's own head is a promise, not settlement. Do not use Base's
   fast blocks to shorten a gate.
-- **Planning figures.** `Final(Base) = 30 min` (23.9 min worst observed, on
-  Sepolia, plus margin), `Incl(Base) = 2 min`, `Retry(Base) = 5 min`. Base finality is
-  slower than Ethereum's, because it waits for L1 finality and then for the
-  next batch to be finalized.
+- **Planning figures.** `Final(Base) = 45 min` (42.2 min worst observed over
+  24 h, on Sepolia, plus margin; the 30 min derived from the 35-minute run was
+  exceeded in about 1 % of samples), `Incl(Base) = 2 min`,
+  `Retry(Base) = 5 min`. Base finality is slower than Ethereum's, because it
+  waits for L1 finality and then for the next batch to be finalized.
 - **Halt detection.** A halted Base accepts no transaction at all, neither a
   claim nor a refund, and `eth_sendRawTransaction` fails. Extend the
   circuit breaker of section 3.1 to the head: if the `latest` block timestamp
   is more than 60 s old, stop opening swaps and stop revealing on either leg.
-  The `finalized` stall rule stays as written.
+  The `finalized` stall rule stays as written, with the 45 min figure.
 
 Section 3.4 per direction, with the QRL figures of section 3.4 (pending
 measurement on Testnet V3) and 10 min slack:
 
 | | Base initiator, QRL responder | QRL initiator, Base responder |
 |---|---|---|
-| T2 minimum | 71 min | 91 min |
-| T1 minimum from the formula | 103 min | 88 min |
-| `Final(R) + Retry(R)` (claim margin) | 15 min | 35 min |
-| `Final(I) + Retry(I)` (sponsor margin) | 35 min | 15 min |
+| T2 minimum | 86 min | 121 min |
+| T1 minimum from the formula | 133 min | 98 min |
+| `Final(R) + Retry(R)` (claim margin) | 15 min | 50 min |
+| `Final(I) + Retry(I)` (sponsor margin) | 50 min | 15 min |
 
-Required parameters for a Base pair, one set covering both directions:
+The QRL-initiator T2 minimum is one minute over the signed-order bound
+`MAX_RESPONDER_WINDOW_S = 7200` (section 2.3). With 9 min of slack instead of
+10 it is exactly 7200 s. So the Base pair runs at both wire maxima:
 
 | Parameter | Ethereum pair (3.4) | Base pair | Note |
 |---|---|---|---|
-| Responder window T2 | 5400 s | **6000 s** | 91 min worst direction, rounded up |
-| Initiator window T1 | 10800 s | **12000 s**, or **14400 s** if Base is the initiator leg | see the halt note below |
-| Claim safety margin | 1200 s | **2100 s** | Base as the responder leg |
-| Sponsor margin | 1200 s | **2100 s** | Base as the initiator leg |
-| Minimum takeable runway | 12600 s | **14100 s**, 16500 s with T1 = 14400 s | `T1 + claim margin` |
+| Responder window T2 | 5400 s | **7200 s** | the wire maximum; 9 min slack in the QRL-initiator direction |
+| Initiator window T1 | 10800 s | **14400 s** | the wire maximum, and `2 * T2` |
+| Claim safety margin | 1200 s | **3000 s** | Base as the responder leg |
+| Sponsor margin | 1200 s | **3000 s** | Base as the initiator leg |
+| Minimum takeable runway | 12600 s | **17400 s** | `2 * T2 + claim margin` |
 
-All of them fit the signed-order bounds of section 2.3 (`MAX_INITIATOR_WINDOW_S
-= 14400`), so a Base pair is a parameter change, not a wire change.
+These still fit the signed-order bounds, so a Base pair is a parameter change,
+not a wire change, but there is no headroom left. If QRL Testnet V3 measures
+`Final(QRL)` above 10 min, or a longer Base run shows stalls past 45 min, the
+Base pair needs larger wire bounds (a wire change), or upstream accepts a
+smaller slack on Base.
 
-**The halt is the case the formula does not cover.** The exposed party is the
-one who must claim on Base after the secret is public on QRL: the responder
-claiming the Base initiator leg. A halt that runs past the Base escrow's
-timeout leaves that claim unsendable while the refund opens as soon as blocks
-resume. With T1 = 2 * T2 = 200 min, the time between the latest safe reveal
-and T1 is about 115 min, no more than the 116 min halt of June 2026.
-T1 = 14400 s (the wire maximum) raises it to about 155 min. If upstream keeps
-T1 = 2 * T2, write the exposure down as a known risk of the Base pair, next to
-A14.
+**The halt.** The exposed party is the one who must claim on Base after the
+secret is public on QRL: the responder claiming the Base initiator leg. A halt
+that runs past the Base escrow's timeout leaves that claim unsendable while the
+refund opens as soon as blocks resume. With T2 = 7200 s and T1 = 14400 s, the
+time between the latest safe reveal (T2 - 15 min) and T1 is about 135 min,
+19 min more than the 116 min halt of June 2026. That is covered, without a
+margin for a longer halt; write a halt beyond about two hours down as a known
+risk of the Base pair, next to A14.
 
-Not yet measured: inclusion latency under load (needs a funded key and a
-sending test), and `finalized` lag across a longer window than 35 minutes.
-The Sepolia worst case is the one sized for; mainnet finalized faster in the
-same window.
-Both belong in the sign-off with the QRL Testnet V3 figures.
+Still to measure: `Final(QRL)` on QRL Testnet V3, inclusion under load on
+mainnet, and a longer `finalized` window than 24 hours. They belong in the
+sign-off with the QRL Testnet V3 figures.
 
 ### 3.8 Public Base RPC limits
 
@@ -386,6 +412,10 @@ Consequences:
   least 87 s even at the full rate limit. A first-time USDC recipient always
   takes the credit path (TAKERS.md), so this is the common case for USDC
   on Base, not an edge case.
+- `mainnet.base.org` is load balanced across backends that are not always in
+  sync: over 24 hours, 9 responses carried a `finalized` up to 13 min older
+  than the response before (section 3.7). Reads of `finalized` must be
+  monotonic on the client side.
 - So the public endpoints are fine for chain reads and sends, and not usable
   for log scans. A Base deployment needs a logs endpoint without the cap:
   a provider plan, or an own node. Routing is already separate
@@ -429,6 +459,7 @@ Consequences:
 4. Whether non-finality on Ethereum (or a Base halt, section 3.7) should also
    suspend refunds, or only new swaps and reveals. Suspending refunds is the conservative reading and it
    conflicts with letting in-flight swaps drain.
-5. For a Base pair: T1 = 14400 s against the 116 min halt, or T1 = 2 * T2 with
-   the exposure written down (section 3.7); and the lookback margin on 200 ms
-   chains (section 3.8).
+5. For a Base pair: the parameters sit at both signed-order maxima
+   (T2 = 7200 s, T1 = 14400 s, section 3.7). Raise the wire bounds for headroom,
+   or accept the trimmed slack; and the lookback margin on 200 ms chains
+   (section 3.8).
