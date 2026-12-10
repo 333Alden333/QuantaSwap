@@ -556,18 +556,51 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
         state.delete(managed.id);
         return view;
       }
-      if (bookStatus === "gone") return view;
+      // Past its signed expiry the book takes no cancellation: it refuses one
+      // as expired and later drops the row. Nothing is left to publish then,
+      // so the record goes, unless a selected proposal or a fill holds it.
+      const unheld =
+        protocol.selectedIntent === undefined &&
+        protocol.fillProof === undefined;
+      if (bookStatus === "gone") {
+        if (unheld && protocol.orderAuth.expiresAt <= nowS()) {
+          state.delete(managed.id);
+          log(
+            `order ${short(managed.id)} expired before its signed cancellation landed`,
+          );
+        }
+        return view;
+      }
       if (bookStatus !== "open") {
         throw new Error(
           `order ${short(managed.id)} conflicts with its signed cancellation`,
         );
       }
-      await book.cancelSigned(
-        managed.id,
-        protocol.cancelProof,
-        { order: protocol.order, auth: protocol.orderAuth },
-        privateMakerToken(managed),
-      );
+      try {
+        await book.cancelSigned(
+          managed.id,
+          protocol.cancelProof,
+          { order: protocol.order, auth: protocol.orderAuth },
+          privateMakerToken(managed),
+        );
+      } catch (error) {
+        const refusedAsExpired =
+          error instanceof OrderGoneError ||
+          (error instanceof Error &&
+            error.message === "referenced order is expired");
+        if (
+          !refusedAsExpired ||
+          !unheld ||
+          protocol.orderAuth.expiresAt > nowS()
+        ) {
+          throw error;
+        }
+        state.delete(managed.id);
+        log(
+          `order ${short(managed.id)} expired before its signed cancellation landed`,
+        );
+        return view;
+      }
       state.delete(managed.id);
       log(`order ${short(managed.id)} signed cancellation published`);
       return view;
@@ -708,7 +741,39 @@ export function createMakerEngine(deps: EngineDeps): MakerEngine {
               },
             ),
         );
-        if (selectedNow === null) return view;
+        if (selectedNow === null) {
+          // Proposals are served above, so this runs only when none is
+          // valid. A ladder rung near its signed expiry is withdrawn here and
+          // refill reposts its level in this tick: a take in the rung's last
+          // minute would meet the expiry check below and be cancelled. The
+          // extra tick covers a skipped tick: a take served two ticks after
+          // this check still finds at least the lead minus one tick, which
+          // the config keeps at 60 s or more.
+          const lifeLeftS = protocol.orderAuth.expiresAt - nowS();
+          if (
+            managed.request !== undefined ||
+            lifeLeftS >= cfg.orderRefreshLeadS + Math.ceil(cfg.tickMs / 1000)
+          )
+            return view;
+          try {
+            await cancelManaged(managed);
+          } catch (err) {
+            if (!(err instanceof OrderGoneError)) {
+              // Keep the record with its persisted cancellation for the next
+              // tick. Its level stays reserved, so no second rung is posted.
+              log(
+                `order ${short(managed.id)} refresh cancel failed, keeping to retry:`,
+                err instanceof Error ? err.message : err,
+              );
+              return view;
+            }
+          }
+          state.delete(managed.id);
+          log(
+            `order ${short(managed.id)} refreshed off the book with ${lifeLeftS}s of signed life left`,
+          );
+          return view;
+        }
 
         // The fill gate runs before the selection reaches disk: a declined
         // proposal leaves no selected intent behind, which a stored
