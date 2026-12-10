@@ -69,6 +69,24 @@ runtimes matched their qualified artifacts at deploy time (EVM 5,212 bytes, QRVM
 Deploy with `HTLC_CONTRACT=HTLCv3 npm run deploy:eth` and
 `HTLC_CONTRACT=HTLCv3 npm run deploy:qrl` after `npm run compile`.
 
+### Replaying HTLCv3 on another EVM leg
+
+A further EVM leg (for example Base Sepolia, profile `base-sepolia`) gets the exact
+creation input of the Sepolia deploy above, not a fresh compile: the pinned EVM compiler is
+not a public release, and a replay keeps the leg on the qualified bytes. The script runs an
+`eth_call` dry run first and refuses unless it returns the source runtime byte for byte, then
+checks `getCode` after the deploy. The Sepolia HTLCv3 runtime (5,212 bytes) has SHA-256
+`0c3d2f176cbfdec15bda5029219ca5faede02026dc76fa36d04cd9bf86ed91cf`.
+
+```bash
+# dry run only, no key, nothing sent
+QS_PROFILE=base-sepolia SOURCE_ETH_RPC_URL=<Sepolia rpc> ETH_RPC_URL=https://sepolia.base.org \
+  node scripts/deploy-eth.js --replay 0xcaa1acb4ff58ac0a64db74001e83fdb8ac5cb036cc4bca6401f402047168a479 \
+  --dry-run --expect-runtime-sha256 0c3d2f176cbfdec15bda5029219ca5faede02026dc76fa36d04cd9bf86ed91cf
+# the deploy: the same with ETH_PRIVATE_KEY set and without --dry-run; then write the printed
+# address to "ethHtlc" in config/profiles/base-sepolia.json
+```
+
 ### Which configuration field flips a client to HTLCv3
 
 [`config/protocol-v2.json`](../config/protocol-v2.json) carries the whole cutover:

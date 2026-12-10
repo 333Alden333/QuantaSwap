@@ -2,6 +2,8 @@
 !config/
 !config/protocol-v2.json
 !config/protocol-v2-vectors.json
+!config/profiles/
+!config/profiles/base-sepolia.json
 !server/
 !server/package.json
 !server/package-lock.json

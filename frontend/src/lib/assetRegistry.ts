@@ -1,4 +1,5 @@
-// Ethereum-leg asset registry for the Sepolia leg (chain 11155111).
+// EVM-leg asset registry, per supported chain (Sepolia 11155111, Base
+// Sepolia 84532); the active deployment profile selects the chain.
 //
 // SYNC NOTE: hand-mirrored from ../../config/tokens.json (the repo-level
 // registry). Vite's dev server cannot import files outside the package
@@ -14,7 +15,28 @@
 // token addresses are verified against it, never against anything
 // book-provided.
 
+import { protocolV2Config } from "./protocol-v2-config";
+
 export type EthAssetSymbol = "ETH" | "USDC" | "tUSDT";
+
+/** ERC-20 addresses per EVM chain. null: the token has no deployment on
+ *  that chain, so the symbol is unavailable there (not native). */
+const TOKEN_ADDRESSES: Record<string, Record<"USDC" | "tUSDT", string | null>> = {
+  // Circle Sepolia USDC (faucet.circle.com); QuantaSwap Test USDT
+  // (TestStable.hyp faucet token, deployed 2026-07-12)
+  "11155111": {
+    USDC: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    tUSDT: "0x027847Dc41C7a3198a28B9c7B27B5a0BC5bD23A0",
+  },
+  // Circle Base Sepolia USDC (faucet.circle.com); no tUSDT deployment yet
+  "84532": {
+    USDC: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    tUSDT: null,
+  },
+};
+const CHAIN_TOKENS = TOKEN_ADDRESSES[protocolV2Config.ethChainId];
+if (CHAIN_TOKENS === undefined)
+  throw new Error(`No asset registry for EVM chain ${protocolV2Config.ethChainId}`);
 
 export interface EthAssetQuirks {
   /** Changing a nonzero allowance to another nonzero value reverts
@@ -54,8 +76,7 @@ export const ETH_ASSETS: Record<EthAssetSymbol, EthAsset> = {
   },
   USDC: {
     symbol: "USDC",
-    // Circle Sepolia USDC (faucet.circle.com)
-    address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    address: CHAIN_TOKENS.USDC,
     decimals: 6,
     // 1 USDC
     minBaseUnits: 10n ** 6n,
@@ -63,8 +84,7 @@ export const ETH_ASSETS: Record<EthAssetSymbol, EthAsset> = {
   },
   tUSDT: {
     symbol: "tUSDT",
-    // QuantaSwap Test USDT (TestStable.hyp faucet token, deployed 2026-07-12)
-    address: "0x027847Dc41C7a3198a28B9c7B27B5a0BC5bD23A0",
+    address: CHAIN_TOKENS.tUSDT,
     decimals: 6,
     // 1 tUSDT
     minBaseUnits: 10n ** 6n,
@@ -73,14 +93,16 @@ export const ETH_ASSETS: Record<EthAssetSymbol, EthAsset> = {
 };
 
 /** Stable UI/order iteration order for the pairs. */
-export const ETH_ASSET_SYMBOLS: readonly EthAssetSymbol[] = ["ETH", "USDC", "tUSDT"];
+export const ETH_ASSET_SYMBOLS: readonly EthAssetSymbol[] = (
+  ["ETH", "USDC", "tUSDT"] as const
+).filter((symbol) => symbol === "ETH" || CHAIN_TOKENS[symbol] !== null);
 
 /** Normalizes a wire/persisted asset field: absent means the legacy
  *  native pair ("ETH"); anything the registry does not know is null so
  *  callers fail closed instead of silently treating junk as ETH. */
 export function ethAssetSymbolOrNull(raw: string | undefined): EthAssetSymbol | null {
   if (raw === undefined) return "ETH";
-  return raw === "ETH" || raw === "USDC" || raw === "tUSDT" ? raw : null;
+  return ETH_ASSET_SYMBOLS.find((symbol) => symbol === raw) ?? null;
 }
 
 /** Resolves an on-chain ERC-20 address to a registry asset, or null for
