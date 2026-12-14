@@ -15,7 +15,7 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
 | Contract | Chain ID | Address | Block | Deploy transaction |
 |---|---|---|---|---|
 | HTLCv3 | `32382` | `QcAC6eAf38fce69AbEDbfF7788024e8dA08645f605a05A0097863eFd5b30bE4D3455672e9Fc34741A7A69A64a99Aa2ef426850e8f1A47037ecBB9789B0235552d` | 1269 | `0x14cc4e64eaf8cec9f6777ab3858f883db865a8c35fe0fbed20e9a8cde0380481c5bb82550ea2caff19641fad515ca13ae923ecea02d56bbbacb13d7e9cca2080` |
-| OrderRegistry | `32382` | not deployed | | |
+| OrderRegistry | `32382` | `QfFf52aa5ad8736777207a57EF6cbC658e9883b928C1833938257a54C0Bb3B8f3ADe62663220E2c41FD5BD9f2f7F043f963aF729B6815c0d56682fF7e0782A64C` | 3682 | `0x9b786fb0b5d14cacee95dee3a995c565ec1a7298d62627df18fe88d026a0d59d85e953958502ecd45816cb75631e4b4414d164d67b93c447a2e042bb405f51be` |
 
 - HTLCv3 was deployed by the same account as on the previous network (`Q6153D37f...be3298`)
   at the same nonce, so its address is identical to the previous network's HTLCv3. Block 1269
@@ -33,11 +33,19 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
   market maker's state fingerprint and the page's local storage keys carry both values as well:
   a maker state file or a browser swap record of the previous network is refused or left
   untouched, and needs fresh state on RC1.
-- The OrderRegistry (#176) exists only on chain 3151910, see below. It is not deployed on RC1,
-  and no client reads it. Its source changed after that instance (`OrderFilled` names its last
-  field `fillData`, and `intent()` refuses a zero order id), so RC1 gets a fresh deployment of
-  the current source; `docs/ORDER_REGISTRY.md` lists the changes. `scripts/smoke-registry-qrl.js`
-  deploys it and prints the gas used per call with real-size payloads, for this file.
+- OrderRegistry on RC1: source from dev `910e5b7` (#180: `OrderFilled` names its last field
+  `fillData`, `intent()` refuses a zero order id, unsigned payloads; `docs/ORDER_REGISTRY.md`
+  lists the changes), Hyperion `0.4.0+commit.52ac0409`, `viaIR: true`, optimizer 200 runs.
+  QRVM-512 runtime 2,410 bytes, SHA-256
+  `78916c3e70223f96995552526b0d24e826abb23db28175274a872d9d3a4cf654`. Deployed on 14 Dec 2026
+  by the same account (`Q6153D37f...be3298`) with `scripts/smoke-registry-qrl.js`; `getCode`
+  equals the artifact. The smoke passed with real canonical payloads and a separate taker
+  account: post, intent, fill, cancel and announce, each event found by its 64-byte topics and
+  checked with the reader rules, and four near-miss accounts read an empty record. Clients do
+  not read it yet.
+- Gas on RC1, real payload sizes: deploy 573,870; `post` (OrderV2, 1,627 B) 88,586; `intent`
+  (FillIntentV2, 1,317 B) 63,668; `fill` (FillV2, 1,628 B) 74,627; `cancel` 28,992; `announce`
+  (32 B) 26,469.
 
 ## OrderRegistry on the QRL 2.0 test network, deployed 2026-12-11 (previous network)
 
