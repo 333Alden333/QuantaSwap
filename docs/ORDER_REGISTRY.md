@@ -147,17 +147,19 @@ What the server does:
 - It keeps its cursor and the logs it still needs in `<ORDERBOOK_DATA>.registry`
   beside the book's data, inside the same single-writer lease, and re-checks
   every persisted log on start. The file is a cache: when it is missing,
-  unreadable or written for another registry or chain, the index rebuilds it
-  from the chain.
-- Memory and storage are bounded: at most 256 orders (32 per maker), 4 intents
-  per order, 512 cancel or fill records (64 per maker) and 4 announcements for
-  each of 256 makers. Records leave once they are expired (an order an hour
-  after its `expiresAt`, a cancel or fill 49 hours after its block, an
-  announcement after the 3-hour window). A full cap keeps the records it holds
-  and skips newer ones (counted as `capped`); a newer intent replaces the
-  oldest of its order. Closed orders count until they leave, so eight makers
-  posting 32 orders each fill the order cap until those orders expire; posting
-  costs gas.
+  unreadable or built for a different chain, registry, start block or
+  confirmation depth, the index rebuilds it from the chain.
+- Live quotes have 256 slots (32 per maker). Expired and closed posts have
+  a separate 256 slots (32 per maker). Each post keeps up to four intents,
+  newest first. The index also allows 512 standalone cancel or fill records
+  (64 per maker) and four announcements for each of 256 makers. Within a
+  full budget the index skips newer records and reports them in `capped`.
+  A closed post that has not expired stays outside a full history budget,
+  within its own limits of the live size, so a reorg that removes its
+  closure brings it back.
+- An expired post leaves after an hour. A terminal record and its retained
+  post and matching intent stay for 49 hours from the terminal block. Other
+  intents leave 20 minutes after expiry. Announcements leave after 3 hours.
 - An RPC failure is recorded in the status block and the next poll uses the
   next configured endpoint. The book keeps serving.
 
@@ -186,12 +188,15 @@ Registry orders stay out of the signed book: they never appear in
 not change.
 
 Cross-effect on the signed book (`ORDERBOOK_REGISTRY_WITHDRAW_SIGNED_ORDERS`,
-off by default). When on, a confirmed `OrderCancelled` or `OrderFilled` by
+off by default). Only a successful poll under the current policy authorizes
+withdrawals through the reconciled confirmed block. A loaded snapshot alone
+can serve reads. When enabled, a confirmed `OrderCancelled` or `OrderFilled` by
 maker M for order id X closes M's open signed order whose derived id is X
 (status `cancelled`). The registry and the book derive the id from the same
 maker account and nonce, so only that order's own maker can trigger it. A fill
 closes the order only when it passes every reader check against the book's
-own copy of the order (same digest, `respondBy` within its expiry). A fill
+own copy of the order (same digest, `respondBy` within its expiry), whether
+or not it passed against the registry's copy. A fill
 sets the same `cancelled` status as a cancel: the book has no signed FillV2
 for it. Limits:
 
