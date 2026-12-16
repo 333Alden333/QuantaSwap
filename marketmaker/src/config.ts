@@ -148,6 +148,12 @@ export interface Config {
   priceFallbackIntervalS: number;
   /** Stop posting when the cached price is older than this. */
   priceMaxAgeS: number;
+  /** Before it answers a taker on a ladder order, the maker must have
+   *  fetched the pair's price at most this many seconds ago: an older fetch
+   *  is repeated first, and without a fresh fetch the taker waits. A move
+   *  past the reprice threshold withdraws the order. The age runs from the
+   *  fetch; priceMaxAgeS bounds the source's own timestamp. */
+  fillPriceMaxAgeS: number;
   /** Cancel-and-repost open listings when the mid drifts beyond this. */
   repriceThresholdBps: bigint;
   /** Ladder step in basis points per level (asks above, bids below mid). */
@@ -738,6 +744,7 @@ export function loadConfig(): Config {
     priceRefreshS: envInt("MM_PRICE_REFRESH_S", 300),
     priceFallbackIntervalS,
     priceMaxAgeS: envInt("MM_PRICE_MAX_AGE_S", 1800),
+    fillPriceMaxAgeS: envInt("MM_FILL_PRICE_MAX_AGE_S", 30),
     repriceThresholdBps: envWei("MM_REPRICE_THRESHOLD_BPS", 100n), // 1%
     levelStepBps: envWei("MM_LEVEL_STEP_BPS", 50n), // 0.5% per rung
     ethReserveWei,
