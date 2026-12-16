@@ -15,7 +15,8 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
 | Contract | Chain ID | Address | Block | Deploy transaction |
 |---|---|---|---|---|
 | HTLCv3 | `32382` | `QcAC6eAf38fce69AbEDbfF7788024e8dA08645f605a05A0097863eFd5b30bE4D3455672e9Fc34741A7A69A64a99Aa2ef426850e8f1A47037ecBB9789B0235552d` | 1269 | `0x14cc4e64eaf8cec9f6777ab3858f883db865a8c35fe0fbed20e9a8cde0380481c5bb82550ea2caff19641fad515ca13ae923ecea02d56bbbacb13d7e9cca2080` |
-| OrderRegistry | `32382` | `QfFf52aa5ad8736777207a57EF6cbC658e9883b928C1833938257a54C0Bb3B8f3ADe62663220E2c41FD5BD9f2f7F043f963aF729B6815c0d56682fF7e0782A64C` | 3682 | `0x9b786fb0b5d14cacee95dee3a995c565ec1a7298d62627df18fe88d026a0d59d85e953958502ecd45816cb75631e4b4414d164d67b93c447a2e042bb405f51be` |
+| OrderRegistry (batches) | `32382` | `Q80739C30C7AdB2BB96Dd5960CcecB07FfFfd4c86613efD807218319a16E9d9B032002B7Ec9f1C6756059429f635E8278a663b90ADF0c2026a6912556f2EBaf2C` | 7409 | `0xaad370095f9fb71c9f41b3110969e4f4de9e47cde5fed41f997b0a68c5d229f5f87b8795e0a0294f701bd0938ebb08e3aec7f4d6b54f9f0ae03c5d1c180b7448` |
+| OrderRegistry, first instance (no batch calls) | `32382` | `QfFf52aa5ad8736777207a57EF6cbC658e9883b928C1833938257a54C0Bb3B8f3ADe62663220E2c41FD5BD9f2f7F043f963aF729B6815c0d56682fF7e0782A64C` | 3682 | `0x9b786fb0b5d14cacee95dee3a995c565ec1a7298d62627df18fe88d026a0d59d85e953958502ecd45816cb75631e4b4414d164d67b93c447a2e042bb405f51be` |
 
 - HTLCv3 was deployed by the same account as on the previous network (`Q6153D37f...be3298`)
   at the same nonce, so its address is identical to the previous network's HTLCv3. Block 1269
@@ -33,7 +34,29 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
   market maker's state fingerprint and the page's local storage keys carry both values as well:
   a maker state file or a browser swap record of the previous network is refused or left
   untouched, and needs fresh state on RC1.
-- OrderRegistry on RC1: source from dev `910e5b7` (#180: `OrderFilled` names its last field
+- OrderRegistry with batch calls on RC1: source from dev `9865d0c` (#190: `postMany` and
+  `cancelMany`, up to 32 entries each, all or nothing; every other call, event and check as in
+  `910e5b7`), Hyperion `0.4.0+commit.52ac0409`, `viaIR: true`, optimizer 200 runs. QRVM-512
+  runtime 3,079 bytes, SHA-256
+  `79c7b3c34bc34ace896f14cb2418d522865d850406674086dc5cc39b5d77d353`. Deployed on 16 Dec 2026
+  in block 7409 by the same account (`Q6153D37f...be3298`) with `scripts/smoke-registry-qrl.js`;
+  `getCode` is empty at block 7408 and equals the artifact from block 7409. The smoke passed with
+  real canonical payloads and a separate taker account: post, intent, fill, cancel, a `postMany`
+  of 20 orders and a `cancelMany` of the same 20, and announce. Every event was found by its
+  64-byte topics and checked with the reader rules; the book reader accepted the 20 batch orders
+  in log order. The `postMany` input is 38,788 bytes; signed and hex-encoded, its request is about
+  92 KB, above the 50 KB request limit of the public wallet RPC route, so the smoke sent through
+  an endpoint without that limit.
+- The batch instance is verified on https://shorscan.com since 2026-12-16: the explorer compiled
+  the same source with the same compiler and settings and matched the deployed code, and its
+  Read tab answers `MAX_BATCH()` with 32.
+- Gas on RC1, batch instance, real payload sizes: deploy 717,706; `post` (OrderV2, 1,627 B)
+  88,687; `intent` (FillIntentV2, 1,317 B) 63,731; `fill` (FillV2, 1,628 B) 74,629; `cancel`
+  29,050; `postMany` of 20 such orders 1,375,263 (68,763 per order); `cancelMany` of 20
+  177,230 (8,861 per order); `announce` (32 B) 26,555.
+- First OrderRegistry instance on RC1, without batch calls. It has no upgrade path and stays on
+  chain; readers and makers move to the batch instance above. Source from dev `910e5b7` (#180:
+  `OrderFilled` names its last field
   `fillData`, `intent()` refuses a zero order id, unsigned payloads; `docs/ORDER_REGISTRY.md`
   lists the changes), Hyperion `0.4.0+commit.52ac0409`, `viaIR: true`, optimizer 200 runs.
   QRVM-512 runtime 2,410 bytes, SHA-256
