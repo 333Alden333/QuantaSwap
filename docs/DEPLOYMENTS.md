@@ -44,9 +44,8 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
   real canonical payloads and a separate taker account: post, intent, fill, cancel, a `postMany`
   of 20 orders and a `cancelMany` of the same 20, and announce. Every event was found by its
   64-byte topics and checked with the reader rules; the book reader accepted the 20 batch orders
-  in log order. The `postMany` input is 38,788 bytes; signed and hex-encoded, its request is about
-  92 KB, above the 50 KB request limit of the public wallet RPC route, so the smoke sent through
-  an endpoint without that limit.
+  in log order. The `postMany` input is 38,788 bytes; the signed transaction is about 46 KB,
+  inside the node's 128 KB limit.
 - The batch instance is verified on https://shorscan.com since 2026-12-16: the explorer compiled
   the same source with the same compiler and settings and matched the deployed code, and its
   Read tab answers `MAX_BATCH()` with 32.
