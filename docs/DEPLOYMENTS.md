@@ -43,6 +43,8 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
   account: post, intent, fill, cancel and announce, each event found by its 64-byte topics and
   checked with the reader rules, and four near-miss accounts read an empty record. Clients do
   not read it yet.
+- OrderRegistry is verified on https://shorscan.com since 2026-12-16: the explorer compiled the
+  same source with the same compiler and settings and matched the deployed code.
 - Gas on RC1, real payload sizes: deploy 573,870; `post` (OrderV2, 1,627 B) 88,586; `intent`
   (FillIntentV2, 1,317 B) 63,668; `fill` (FillV2, 1,628 B) 74,627; `cancel` 28,992; `announce`
   (32 B) 26,469.
