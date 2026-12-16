@@ -4,7 +4,7 @@
 // registry runtime, and the settings.
 
 import { strict as assert } from "node:assert";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { after, before, describe, it } from "node:test";
@@ -16,7 +16,7 @@ import {
   randomBytes32,
   type MakerHarness,
 } from "./maker-test-harness.js";
-import { isRecord } from "./guards.js";
+import { isArray, isRecord } from "./guards.js";
 import type { ManagedOrder } from "./policy.js";
 import { protocolV2Config } from "./protocol-v2-config.js";
 import { canonicalQip55QrlAddress } from "./qip55.js";
@@ -29,6 +29,8 @@ import {
   encodeRegistryFill,
   encodeRegistryPost,
   encodeRegistryPostMany,
+  registryCancelManyBytes,
+  registryPostManyBytes,
   encodeRegistryStatusOf,
   isRegistryPublishable,
   kitRegistryPolicy,
@@ -56,6 +58,63 @@ import {
 const source = (path: string): URL =>
   new URL(path, import.meta.url.replace("/dist/", "/src/"));
 const fixturePath = source("./registry-rc1-calls.json");
+/** The batch registry's smoke run on RC1: one postMany and one cancelMany of
+ *  20 orders, their events, the size and digest of both inputs, and the
+ *  deployed runtime. */
+const batchFixturePath = source(
+  "../../server/src/registry-rc1-batch-fixture.json",
+);
+interface Rc1BatchTx {
+  hash: string;
+  inputBytes: number;
+  inputSha256: string;
+}
+interface Rc1Batch {
+  runtime: string;
+  postMany: Rc1BatchTx;
+  cancelMany: Rc1BatchTx;
+  logs: {
+    transactionHash: string;
+    logIndex: number;
+    topics: string[];
+    data: string;
+  }[];
+}
+function loadBatchFixture(): Rc1Batch {
+  const raw: unknown = JSON.parse(readFileSync(batchFixturePath, "utf8"));
+  assert.ok(isRecord(raw) && isRecord(raw.transactions) && isArray(raw.logs));
+  const tx = (value: unknown): Rc1BatchTx => {
+    assert.ok(isRecord(value));
+    assert.equal(typeof value.inputBytes, "number");
+    return {
+      hash: str(value, "hash"),
+      inputBytes: Number(value.inputBytes),
+      inputSha256: str(value, "inputSha256"),
+    };
+  };
+  return {
+    runtime: str(raw, "runtime"),
+    postMany: tx(raw.transactions.postMany),
+    cancelMany: tx(raw.transactions.cancelMany),
+    logs: raw.logs.map((log) => {
+      assert.ok(isRecord(log) && isArray(log.topics));
+      return {
+        transactionHash: str(log, "transactionHash"),
+        logIndex: Number(str(log, "logIndex")),
+        topics: log.topics.map(String),
+        data: str(log, "data"),
+      };
+    }),
+  };
+}
+/** The bytes and SHA-256 of hex calldata. */
+function inputOf(data: string): { inputBytes: number; inputSha256: string } {
+  const bytes = Buffer.from(data.slice(2), "hex");
+  return {
+    inputBytes: bytes.length,
+    inputSha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+}
 
 interface Rc1Calls {
   registry: string;
@@ -131,6 +190,50 @@ void describe("registry calldata", () => {
         rc1.fill.input,
       );
       assert.equal(encodeRegistryCancel(rc1.cancel.orderId), rc1.cancel.input);
+    },
+  );
+
+  void it(
+    "reproduces the RC1 batch smoke's postMany and cancelMany inputs from their 20 events each",
+    { skip: !existsSync(batchFixturePath) },
+    () => {
+      const rc1 = loadBatchFixture();
+      const eventsOf = (hash: string) =>
+        rc1.logs
+          .filter((log) => log.transactionHash === hash)
+          .sort((a, b) => a.logIndex - b.logIndex)
+          .map(decodeRegistryLog);
+      const posted = eventsOf(rc1.postMany.hash).flatMap((event) =>
+        event.kind === "OrderPosted"
+          ? [
+              {
+                orderId: event.orderId,
+                expiresAt: Number(event.expiresAt),
+                order: event.payload,
+              },
+            ]
+          : [],
+      );
+      assert.equal(posted.length, 20);
+      assert.deepEqual(inputOf(encodeRegistryPostMany(posted)), {
+        inputBytes: rc1.postMany.inputBytes,
+        inputSha256: rc1.postMany.inputSha256,
+      });
+      assert.equal(
+        registryPostManyBytes(posted.map((item) => item.order.length)),
+        rc1.postMany.inputBytes,
+      );
+      const cancelled = eventsOf(rc1.cancelMany.hash).flatMap((event) =>
+        event.kind === "OrderCancelled" ? [event.orderId] : [],
+      );
+      assert.deepEqual(
+        cancelled,
+        posted.map((item) => item.orderId),
+      );
+      assert.deepEqual(inputOf(encodeRegistryCancelMany(cancelled)), {
+        inputBytes: rc1.cancelMany.inputBytes,
+        inputSha256: rc1.cancelMany.inputSha256,
+      });
     },
   );
 
@@ -250,6 +353,29 @@ void describe("registry calldata", () => {
       assert.equal(
         encodeRegistryCancelMany(ids),
         web3.qrl.abi.encodeFunctionCall(cancelMany, [ids]),
+        `cancelMany of ${count}`,
+      );
+    }
+  });
+
+  void it("sizes postMany and cancelMany calldata exactly as the encoders build it", () => {
+    const lengths = [1, 63, 64, 65, 1627, 8192, 128];
+    for (const count of [1, 2, 7, 32]) {
+      const items = Array.from({ length: count }, (_, index) => ({
+        orderId: `0x${(index + 1).toString(16).padStart(64, "0")}`,
+        expiresAt: 1_900_000_000 + index,
+        order: new Uint8Array(lengths[index % lengths.length] ?? 1).fill(7),
+      }));
+      assert.equal(
+        registryPostManyBytes(items.map((item) => item.order.length)),
+        (encodeRegistryPostMany(items).length - 2) / 2,
+        `postMany of ${count}`,
+      );
+      assert.equal(
+        registryCancelManyBytes(count),
+        (encodeRegistryCancelMany(items.map((item) => item.orderId)).length -
+          2) /
+          2,
         `cancelMany of ${count}`,
       );
     }
@@ -576,6 +702,18 @@ void describe("registry boot check", () => {
     },
   );
 
+  void it(
+    "reports batch calls for the RC1 batch registry runtime",
+    { skip: !existsSync(batchFixturePath) },
+    async () => {
+      genesis = protocolV2Config.qrlGenesisHash;
+      code = loadBatchFixture().runtime;
+      assert.deepEqual(await assertRegistryRuntime(leg(), registry), {
+        batch: true,
+      });
+    },
+  );
+
   void it("refuses an address without code and a foreign chain", async () => {
     genesis = protocolV2Config.qrlGenesisHash;
     code = "0x";
@@ -611,6 +749,8 @@ void describe("registry settings", () => {
       maxGasPerHour: 20_000_000n,
       confirmations: 3,
       minPostLifeS: 480,
+      batchMax: 1,
+      batchMaxBytes: 16_384,
     });
     assert.equal(cfg.orderLifetimeS, 600);
     const answering = configWith({
@@ -625,6 +765,8 @@ void describe("registry settings", () => {
       MM_REGISTRY_POST: "true",
       MM_REGISTRY_MAX_GAS_PER_HOUR: "1000000",
       MM_REGISTRY_CONFIRMATIONS: "5",
+      MM_REGISTRY_BATCH_MAX: "32",
+      MM_REGISTRY_BATCH_MAX_BYTES: "100000",
     });
     const registry = tuned.registry;
     assert.ok(registry !== null);
@@ -633,6 +775,8 @@ void describe("registry settings", () => {
     assert.equal(registry.maxGasPerHour, 1_000_000n);
     assert.equal(registry.confirmations, 5);
     assert.equal(registry.minPostLifeS, 600);
+    assert.equal(registry.batchMax, 32);
+    assert.equal(registry.batchMaxBytes, 100_000);
     assert.equal(tuned.orderLifetimeS, 660);
   });
 
@@ -658,7 +802,20 @@ void describe("registry settings", () => {
   });
 
   void it("refuses every misconfiguration", () => {
+    const batch = { MM_REGISTRY_ADDRESS: address, MM_REGISTRY_POST: "true" };
     const cases: [Record<string, string>, RegExp][] = [
+      ...["0", "33", "1.5", "-1", "two"].map(
+        (value): [Record<string, string>, RegExp] => [
+          { ...batch, MM_REGISTRY_BATCH_MAX: value },
+          /MM_REGISTRY_BATCH_MAX must be a whole number from 1 to 32/,
+        ],
+      ),
+      ...["4095", "120001", "16384.5", "1e5"].map(
+        (value): [Record<string, string>, RegExp] => [
+          { ...batch, MM_REGISTRY_BATCH_MAX_BYTES: value },
+          /MM_REGISTRY_BATCH_MAX_BYTES must be a whole number from 4096 to 120000/,
+        ],
+      ),
       [{ MM_REGISTRY_POST: "true" }, /need MM_REGISTRY_ADDRESS/],
       [{ MM_REGISTRY_FILL: "true" }, /need MM_REGISTRY_ADDRESS/],
       [{ MM_REGISTRY_INTENTS: "true" }, /need MM_REGISTRY_ADDRESS/],

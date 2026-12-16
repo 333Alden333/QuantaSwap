@@ -19,6 +19,7 @@ import {
 import {
   MAX_INTENT_LOGS,
   RegistryNonceError,
+  RegistryRefusedError,
   RegistryRevertError,
   Web3RegistryChain,
 } from "./registry-chain.js";
@@ -117,6 +118,8 @@ const word = (n: bigint): string => n.toString(16).padStart(128, "0");
 type Answer =
   { result: unknown } | { error: { code: number; message: string } };
 let overrides: Partial<Record<string, Answer>> = {};
+/** HTTP error statuses the route answers per method, as a proxy does. */
+let httpStatus: Partial<Record<string, number>> = {};
 let requests: { method: string; params: unknown[] }[] = [];
 let sent: string[] = [];
 let minedCount = 0n;
@@ -188,6 +191,12 @@ before(async () => {
       const method = String(parsed.method);
       const params = Array.isArray(parsed.params) ? parsed.params : [];
       requests.push({ method, params });
+      const status = httpStatus[method];
+      if (status !== undefined) {
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Request refused" } }));
+        return;
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -215,6 +224,7 @@ after(
 
 beforeEach(() => {
   overrides = {};
+  httpStatus = {};
   requests = [];
   sent = [];
   minedCount = 0n;
@@ -285,6 +295,28 @@ void describe("registry RPC client", () => {
       assert.equal(error instanceof RegistryNonceError, false);
       return error.message.includes("insufficient funds");
     });
+  });
+
+  void it("counts a 413 or 429 answer of the route as a refused send and other HTTP errors as unknown", async () => {
+    const chain = client();
+    for (const status of [413, 429]) {
+      httpStatus.qrl_sendRawTransaction = status;
+      await assert.rejects(chain.sendRaw("0x02"), (error: unknown) => {
+        assert.ok(error instanceof RegistryRefusedError);
+        assert.equal(error instanceof RegistryNonceError, false);
+        return error.message.includes(`HTTP ${status}`);
+      });
+    }
+    // A provider may answer a node's error with a 400: it may hold the
+    // transaction, so the send is followed.
+    for (const status of [400, 502]) {
+      httpStatus.qrl_sendRawTransaction = status;
+      await assert.rejects(chain.sendRaw("0x02"), (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.equal(error instanceof RegistryRefusedError, false);
+        return error.message.includes(`HTTP ${status}`);
+      });
+    }
   });
 
   void it("tells a revert from an RPC failure when estimating", async () => {
@@ -456,6 +488,8 @@ void describe("registry RPC client", () => {
           maxGasPerHour: 20_000_000n,
           confirmations: 3,
           minPostLifeS: 480,
+          batchMax: 1,
+          batchMaxBytes: 16_384,
         },
         chain,
         lane,

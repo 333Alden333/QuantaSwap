@@ -89,8 +89,9 @@ export interface RegistryChain {
   }): Promise<SignedRegistryTx>;
   /** Broadcast a signed transaction. A node that already holds it counts
    *  as sent. RegistryRefusedError (and RegistryNonceError, a nonce the node
-   *  refused) means the node answered and does not hold it; any other error
-   *  leaves the outcome unknown. */
+   *  refused) means the node answered and does not hold it, or the route
+   *  in front of it refused the request as too large (413) or rate limited
+   *  (429); any other error leaves the outcome unknown. */
   sendRaw(raw: string): Promise<void>;
   /** The registry's `IntentPosted` logs naming this account as maker, in
    *  blocks `from` to `to`. Logs the node marks removed are left out. */
@@ -195,6 +196,16 @@ class RpcFault extends Error {
   }
 }
 
+/** The RPC route answered with an HTTP error status. */
+class RpcHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 export class Web3RegistryChain implements RegistryChain {
   readonly account: string;
   private readonly web3: Web3;
@@ -221,7 +232,12 @@ export class Web3RegistryChain implements RegistryChain {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       signal: AbortSignal.timeout(this.opts.timeoutMs),
     });
-    if (!res.ok) throw new Error(`RPC ${method} failed: HTTP ${res.status}`);
+    if (!res.ok) {
+      throw new RpcHttpError(
+        `RPC ${method} failed: HTTP ${res.status}`,
+        res.status,
+      );
+    }
     const body: unknown = await res.json();
     if (!isRecord(body)) throw new Error(`RPC ${method} answered malformed`);
     if (body.error !== undefined && body.error !== null) {
@@ -422,6 +438,16 @@ export class Web3RegistryChain implements RegistryChain {
     try {
       await this.call("qrl_sendRawTransaction", [raw]);
     } catch (error) {
+      // A body over the route's limit (413) or a rate limit (429) refuses
+      // the request before a node reads it, so the transaction was not sent.
+      // Other HTTP errors may carry a node's answer: the outcome stays
+      // unknown.
+      if (
+        error instanceof RpcHttpError &&
+        (error.status === 413 || error.status === 429)
+      ) {
+        throw new RegistryRefusedError(error.message);
+      }
       if (!(error instanceof RpcFault)) throw error;
       if (/already known/i.test(error.message)) return;
       if (
