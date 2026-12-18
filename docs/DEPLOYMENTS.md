@@ -16,6 +16,7 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
 |---|---|---|---|---|
 | HTLCv3 | `32382` | `QcAC6eAf38fce69AbEDbfF7788024e8dA08645f605a05A0097863eFd5b30bE4D3455672e9Fc34741A7A69A64a99Aa2ef426850e8f1A47037ecBB9789B0235552d` | 1269 | `0x14cc4e64eaf8cec9f6777ab3858f883db865a8c35fe0fbed20e9a8cde0380481c5bb82550ea2caff19641fad515ca13ae923ecea02d56bbbacb13d7e9cca2080` |
 | OrderRegistry (batches) | `32382` | `Q80739C30C7AdB2BB96Dd5960CcecB07FfFfd4c86613efD807218319a16E9d9B032002B7Ec9f1C6756059429f635E8278a663b90ADF0c2026a6912556f2EBaf2C` | 7409 | `0xaad370095f9fb71c9f41b3110969e4f4de9e47cde5fed41f997b0a68c5d229f5f87b8795e0a0294f701bd0938ebb08e3aec7f4d6b54f9f0ae03c5d1c180b7448` |
+| OrderRegistry (batches), second instance | `32382` | `Q3634b19188E238d888125c6cF29fBDb298a0e34103cC0DBD39f39766137Bc333d0201f59518fDef497533574B7e565f795205f65D48FE50ecE5208344ff9dC94` | 9827 | `0x3c978038b86d72713c31bea4662c9c23bfdc6db324373fb3d1062b4807d6eb1025f3e9befbf0d3d65441e1050bb791ea39cf18d0f0639b36be121e34b23b5524` |
 | OrderRegistry, first instance (no batch calls) | `32382` | `QfFf52aa5ad8736777207a57EF6cbC658e9883b928C1833938257a54C0Bb3B8f3ADe62663220E2c41FD5BD9f2f7F043f963aF729B6815c0d56682fF7e0782A64C` | 3682 | `0x9b786fb0b5d14cacee95dee3a995c565ec1a7298d62627df18fe88d026a0d59d85e953958502ecd45816cb75631e4b4414d164d67b93c447a2e042bb405f51be` |
 
 - HTLCv3 was deployed by the same account as on the previous network (`Q6153D37f...be3298`)
@@ -53,6 +54,14 @@ https://shorscan.com. The Sepolia leg keeps HTLCv3 at
   88,687; `intent` (FillIntentV2, 1,317 B) 63,731; `fill` (FillV2, 1,628 B) 74,629; `cancel`
   29,050; `postMany` of 20 such orders 1,375,263 (68,763 per order); `cancelMany` of 20
   177,230 (8,861 per order); `announce` (32 B) 26,555.
+- Second OrderRegistry instance with batch calls, deployed on 18 Dec 2026 in block 9827 by the
+  same account (`Q6153D37f...be3298`) with `scripts/smoke-registry-qrl.js`, from dev `99bda85`,
+  whose `OrderRegistry.hyp` is unchanged since `9865d0c`. Same compiler and settings, same
+  runtime (3,079 bytes, SHA-256 `79c7b3c3...d353`), so the kit's code check accepts both. The
+  readers list every maker of an instance, so a second instance keeps a second set of orders
+  apart from the first. `getCode` is empty at block 9826 and equals the artifact from block
+  9827. The smoke passed with the same steps and gas as above (`postMany` of 20: 1,375,275).
+  Verified on https://shorscan.com since 2026-12-18.
 - First OrderRegistry instance on RC1, without batch calls. It has no upgrade path and stays on
   chain; readers and makers move to the batch instance above. Source from dev `910e5b7` (#180:
   `OrderFilled` names its last field
