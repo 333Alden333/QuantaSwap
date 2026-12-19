@@ -6,6 +6,8 @@ export const LOCAL_RETAINED_ORDER_BUDGET = 60;
 export const SIGNED_ORDER_RETENTION_GRACE_S = 5 * 60;
 export const FILLED_ORDER_LINGER_S = 24 * 3600;
 export const DEFAULT_ORDER_LIFETIME_S = 5 * 60;
+/** Signed life left at which an idle ladder rung is withdrawn and reposted. */
+export const DEFAULT_ORDER_REFRESH_LEAD_S = 90;
 
 export interface AdmissionRecord {
   id: string;
@@ -23,6 +25,7 @@ export function canRetireExpiredUnfundedQuote(
     protocol !== undefined &&
     protocol.orderAuth.expiresAt <= now &&
     protocol.selectedIntent === undefined &&
+    protocol.registryIntent === undefined &&
     protocol.fillProof === undefined &&
     protocol.cancelProof === undefined &&
     !protocol.fillAcknowledged &&

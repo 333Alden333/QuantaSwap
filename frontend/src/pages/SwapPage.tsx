@@ -9,8 +9,8 @@ import { PostOrderCard, type OrderDraft } from "@/components/PostOrderCard";
 import { MyOrderCard } from "@/components/MyOrderCard";
 import { OrderBookPanel } from "@/components/OrderBookPanel";
 import { AwaitHashlock } from "@/components/AwaitHashlock";
+import { ChainAwaitFill } from "@/components/ChainAwaitFill";
 import { markFreshSwap } from "@/lib/freshSwaps";
-import { NetworkPanel } from "@/components/NetworkPanel";
 import { SpotPriceStrip } from "@/components/SpotPriceStrip";
 import { useSpotPrices } from "@/hooks/useSpotPrices";
 
@@ -41,10 +41,10 @@ export function SwapPage({ eth, qrl, swap, setSwap }: Props) {
   }
 
   return (
-    <div className="page-enter space-y-6 py-7 pb-16">
-      <section className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="space-y-1.5">
-          <h1 className="text-3xl font-bold tracking-tight md:text-4xl">
+    <div className="page-enter space-y-4 py-4 pb-12 sm:space-y-5 sm:py-5">
+      <section className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-bold tracking-tight">
             Atomic swaps for <span className="text-primary">QRL</span>
           </h1>
           <p className="max-w-xl text-sm text-muted-foreground sm:text-base">
@@ -68,7 +68,21 @@ export function SwapPage({ eth, qrl, swap, setSwap }: Props) {
 
         {swap ? (
           <div className="space-y-4">
-            {swap.role === "taker" ? (
+            {swap.role === "taker" && swap.chainTake !== undefined ? (
+              <ChainAwaitFill
+                swap={swap}
+                onReady={(updated) => {
+                  setNotice(null);
+                  markFreshSwap(updated.hashlock);
+                  setSwap(updated);
+                  if (updated.hashlock) void navigate(`/swap/${updated.hashlock}`);
+                }}
+                onAbort={(reason) => {
+                  setNotice(reason);
+                  setSwap(null);
+                }}
+              />
+            ) : swap.role === "taker" ? (
               <AwaitHashlock
                 swap={swap}
                 onReady={(updated) => {
@@ -89,7 +103,7 @@ export function SwapPage({ eth, qrl, swap, setSwap }: Props) {
             ) : null}
           </div>
         ) : (
-          <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+          <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0">
             {myOrder ? (
               <MyOrderCard
                 myOrder={myOrder}
@@ -134,6 +148,7 @@ export function SwapPage({ eth, qrl, swap, setSwap }: Props) {
                 qrlAccount={qrl.account}
                 qrlRequest={qrl.request}
                 qrlWalletRdns={qrl.rdns}
+                qrlTransport={qrl.kind}
                 ownOrderId={myOrder?.id ?? null}
                 takeDisabled={Boolean(myOrder) || cardBusy}
                 onTaken={(taken) => {
@@ -144,7 +159,6 @@ export function SwapPage({ eth, qrl, swap, setSwap }: Props) {
                 onPrefill={setPrefill}
                 spotPrices={spotPrices}
               />
-              <NetworkPanel />
             </div>
           </div>
         )}

@@ -143,6 +143,69 @@ describe("active swap persistence", () => {
     expect(loadActiveSwap()?.prelocked).toBeUndefined();
   });
 
+  it("roundtrips a request sent on the QRL chain, before and after the maker's fill", () => {
+    const chainTake = {
+      registry: `Q${"Ab".repeat(64)}`,
+      maker: `Q${"c".repeat(128)}`,
+      orderId: `0x${"01".repeat(32)}`,
+      orderBytes: "0x5175616e7461",
+      intentBytes: "0x5175616e7462",
+      intentId: `0x${"02".repeat(32)}`,
+      intentIssuedAt: 1_800_000_000,
+      intentExpiresAt: 1_800_000_120,
+      releaseSecret: `0x${"03".repeat(32)}`,
+      fromBlock: 3684,
+    };
+    const waiting: ActiveSwap = { ...swap, role: "taker", hashlock: null, chainTake };
+    saveActiveSwap(waiting);
+    expect(loadActiveSwap()).toEqual(waiting);
+    const filled: ActiveSwap = {
+      ...waiting,
+      chainTake: {
+        ...chainTake,
+        txHash: `0x${"04".repeat(64)}`,
+        fill: {
+          bytes: "0x5175616e7463",
+          blockNumber: 3687,
+          blockHash: `0x${"05".repeat(64)}`,
+          transactionHash: `0x${"06".repeat(64)}`,
+        },
+      },
+    };
+    saveActiveSwap(filled);
+    expect(loadActiveSwap()).toEqual(filled);
+  });
+
+  it.each([
+    ["an account in mixed case", { maker: `Q${"C".repeat(128)}` }],
+    ["a short order id", { orderId: "0x01" }],
+    ["a missing secret", { releaseSecret: undefined }],
+    ["a 32-byte request hash", { txHash: `0x${"04".repeat(32)}` }],
+    ["a fractional block", { fromBlock: 1.5 }],
+  ])("rejects a chain request record with %s and keeps its bytes", (_name, change) => {
+    const raw = JSON.stringify({
+      ...swap,
+      role: "taker",
+      hashlock: null,
+      chainTake: {
+        registry: `Q${"ab".repeat(64)}`,
+        maker: `Q${"c".repeat(128)}`,
+        orderId: `0x${"01".repeat(32)}`,
+        orderBytes: "0x51",
+        intentBytes: "0x52",
+        intentId: `0x${"02".repeat(32)}`,
+        intentIssuedAt: 1_800_000_000,
+        intentExpiresAt: 1_800_000_120,
+        releaseSecret: `0x${"03".repeat(32)}`,
+        fromBlock: 3684,
+        ...change,
+      },
+    });
+    localStorage.setItem(SWAP_STORAGE_KEY, raw);
+    expect(loadActiveSwap()).toBeNull();
+    expect(localStorage.getItem(SWAP_STORAGE_KEY)).toBe(raw);
+  });
+
   it("distinguishes current order-book records from legacy recovery state", () => {
     const { termsBindingVersion: _version, ...legacy } = swap;
     expect(hasCurrentTermBinding(swap)).toBe(true);
@@ -198,6 +261,36 @@ describe("legacy testnet preservation", () => {
     clearPrelockStage();
     for (const key of legacyKeys)
       expect(localStorage.getItem(key)).toBe("preserved-recovery-state");
+  });
+});
+
+describe("previous QRL network records", () => {
+  // The HTLCv3 address on RC1 equals the one on the QRL 2.0 test network with
+  // 512-bit hashes (chain 3151910), so the storage keys rely on the chain id
+  // and block 0 to keep that network's swaps apart.
+  const RC1 =
+    "quantaswap.v3.32382.0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7.";
+  const PREVIOUS =
+    "quantaswap.v3.3151910.0xf0866f8b77f56b0cc5e179300fd361a97e066df706f131a57dbb062f6f8a05ad3ccb7c4b3373565e75a8e5efff0d7d3fe06c6f3484058945d885e18b71089d10.";
+  const previousKey = (key: string): string => {
+    expect(key.startsWith(RC1)).toBe(true);
+    return PREVIOUS + key.slice(RC1.length);
+  };
+
+  it("neither resumes nor removes a swap saved on the previous network", () => {
+    const raw = JSON.stringify(swap);
+    localStorage.setItem(previousKey(SWAP_STORAGE_KEY), raw);
+    localStorage.setItem(previousKey(ORDER_STORAGE_KEY), "previous-order");
+    localStorage.setItem(previousKey(PRELOCK_STORAGE_KEY), "previous-stage");
+    expect(loadActiveSwap()).toBeNull();
+    expect(loadMyOrder()).toBeNull();
+    expect(loadPrelockStage()).toBeNull();
+    saveActiveSwap(swap);
+    clearActiveSwap();
+    clearPrelockStage();
+    expect(localStorage.getItem(previousKey(SWAP_STORAGE_KEY))).toBe(raw);
+    expect(localStorage.getItem(previousKey(ORDER_STORAGE_KEY))).toBe("previous-order");
+    expect(localStorage.getItem(previousKey(PRELOCK_STORAGE_KEY))).toBe("previous-stage");
   });
 });
 

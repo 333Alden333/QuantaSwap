@@ -34,7 +34,7 @@ export default defineConfig({
       "/rpc/qrl": {
         target: "https://qrlwallet.com",
         changeOrigin: true,
-        rewrite: () => "/api/qrl-rpc/testnet",
+        rewrite: () => "/api/qrl-rpc/rc1",
         configure: (proxy) => {
           // This server-side development proxy owns its upstream request.
           proxy.on("proxyReq", (request) => request.removeHeader("origin"));
@@ -48,6 +48,18 @@ export default defineConfig({
       },
       "/rpc/sepolia": {
         target: "https://ethereum-sepolia-rpc.publicnode.com",
+        changeOrigin: true,
+        rewrite: () => "/",
+      },
+      // Base Sepolia leg (VITE_QS_PROFILE=base-sepolia). QS_BASE_RPC
+      // overrides the upstream, e.g. a local anvil fork for development.
+      "/rpc/base-sepolia-logs": {
+        target: process.env.QS_BASE_RPC ?? "https://sepolia.base.org",
+        changeOrigin: true,
+        rewrite: () => "/",
+      },
+      "/rpc/base-sepolia": {
+        target: process.env.QS_BASE_RPC ?? "https://sepolia.base.org",
         changeOrigin: true,
         rewrite: () => "/",
       },

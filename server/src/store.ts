@@ -31,6 +31,7 @@ import {
 } from "./assets.js";
 import { ApiError } from "./errors.js";
 import {
+  buildOrderV1Payload,
   computeReleaseCommitment,
   computeMakerTokenCommitment,
   computeShareTokenCommitment,
@@ -38,6 +39,7 @@ import {
   verifyFillIntentV1,
   verifyFillV1,
   verifyOrderV1,
+  protocolMessageBytes,
   type CancelV1Body,
   type FillIntentV1Body,
   type FillV1Body,
@@ -3126,6 +3128,32 @@ export class OrderStore {
         );
   }
 
+  /**
+   * The leg the maker locks first, for a maker reporting its broadcast lock:
+   * 404 for an unknown order, 403 without the maker capability, 409 unless a
+   * maker-signed fill put the order in `locking`. Reads only. Nothing is
+   * swept or written, so a report stays out of the orders file and the feed.
+   */
+  lockReportLeg(id: string, token: unknown): "eth" | "qrl" {
+    const order = this.orders.get(id);
+    if (!order) throw new ApiError(404, "order not found");
+    this.authorized(order, { token });
+    if (!this.lockingUnderSignedFill(id)) {
+      throw new ApiError(
+        409,
+        "order has no maker-signed fill waiting for its lock",
+      );
+    }
+    return order.direction === "eth->qrl" ? "eth" : "qrl";
+  }
+
+  /** Whether the order waits for its maker's lock under a maker-signed fill,
+   *  the one state in which a broadcast-lock report means anything. */
+  lockingUnderSignedFill(id: string): boolean {
+    const order = this.orders.get(id);
+    return order?.status === "locking" && order.fill !== undefined;
+  }
+
   private authorized(order: Order, body: Record<string, unknown>): void {
     const token = body["token"];
     const valid =
@@ -3419,6 +3447,51 @@ export class OrderStore {
     this.persist();
     if (order.visibility === "public") this.publish(event);
     return this.pub(order);
+  }
+
+  /**
+   * Optional registry cross-effect: a confirmed on-chain OrderCancelled or
+   * OrderFilled by the order's own maker closes that maker's open signed order
+   * with the same derived id (the registry's rule that withdraws an order
+   * published elsewhere). Only an open portable row whose makerQrlAccount is
+   * the event's maker is touched. It becomes `cancelled` without a proof, the
+   * state the expiry sweep writes, and nothing is published to the federation
+   * feed. `confirm`, given for a fill, receives the canonical OrderV2 bytes of
+   * this book's copy and decides whether the registry fill matches it.
+   * Returns whether the row changed; the caller awaits flush().
+   */
+  withdrawForRegistry(
+    id: string,
+    makerQrlAccount: string,
+    confirm?: (orderBytes: Uint8Array) => boolean,
+  ): boolean {
+    const order = this.orders.get(id);
+    if (
+      order?.status !== "open" ||
+      order.equivocated === true ||
+      !usesPortableTerminalProtocol(order) ||
+      order.makerQrlAccount.toLowerCase() !== makerQrlAccount.toLowerCase()
+    ) {
+      return false;
+    }
+    if (confirm !== undefined) {
+      let bytes: Uint8Array;
+      try {
+        bytes = protocolMessageBytes(
+          buildOrderV1Payload(
+            verifiedSignedOrder(order).terms,
+            "qrl-sign-message-v2",
+          ),
+        );
+      } catch {
+        return false;
+      }
+      if (!confirm(bytes)) return false;
+    }
+    order.status = "cancelled";
+    order.updatedAt = nowS();
+    this.persist();
+    return true;
   }
 
   cancel(id: string, body: Record<string, unknown>): PublicOrder {

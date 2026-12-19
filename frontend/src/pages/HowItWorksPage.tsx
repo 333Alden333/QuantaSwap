@@ -10,42 +10,13 @@ import {
   Repeat,
   ShieldCheck,
 } from "lucide-react";
+import { NetworkPanel } from "@/components/NetworkPanel";
 import { Button } from "@/components/UI/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/UI/Card";
+import { PageSection as Section } from "@/components/PageSection";
 import { INITIATOR_TIMEOUT_S, RESPONDER_TIMEOUT_S } from "@/config";
 
 const INITIATOR_HOURS = Math.round(INITIATOR_TIMEOUT_S / 3600);
 const RESPONDER_HOURS = Math.round(RESPONDER_TIMEOUT_S / 3600);
-
-function Section({
-  icon: Icon,
-  title,
-  children,
-  accent = "secondary",
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  children: React.ReactNode;
-  accent?: "secondary" | "blue";
-}) {
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <Icon
-            className={
-              accent === "secondary" ? "h-5 w-5 text-secondary" : "h-5 w-5 text-identity-accent"
-            }
-          />
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm leading-relaxed text-muted-foreground">
-        {children}
-      </CardContent>
-    </Card>
-  );
-}
 
 export function HowItWorksPage() {
   return (
@@ -78,6 +49,11 @@ export function HowItWorksPage() {
           every amount, receiver and deadline on the network before anything is locked. If the order
           book vanished mid-swap, your funds would still complete or come back through the contracts
           alone.
+        </p>
+        <p>
+          Makers can also post their orders on the QRL RC1 Testnet, in the order registry contract.
+          This page reads those orders from the network itself, so they stay listed when the order
+          book is not answering.
         </p>
       </Section>
 
@@ -170,6 +146,8 @@ export function HowItWorksPage() {
           today, so do not swap value you cannot afford to lose.
         </p>
       </Section>
+
+      <NetworkPanel />
 
       <Section icon={RefreshCcw} title="QuantaSwap and MyQRLWallet" accent="blue">
         <p>

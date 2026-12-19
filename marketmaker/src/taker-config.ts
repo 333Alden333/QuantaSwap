@@ -12,7 +12,7 @@ import {
   readRequiredSecret,
 } from "./config.js";
 import { protocolV2Config } from "./protocol-v2-config.js";
-import { DEFAULT_LOG_CHUNK_BLOCKS } from "./htlc.js";
+import { defaultLogChunkBlocks } from "./htlc.js";
 
 /** Everything the read-only commands need. `list` and `quote` run on this
  *  alone, so they never touch key material. */
@@ -70,7 +70,7 @@ export function loadTakerReadConfig(): TakerReadConfig {
     ),
     qrlRpcUrl: env(
       "TAKER_QRL_RPC_URL",
-      "https://qrlwallet.com/api/qrl-rpc/testnet",
+      "https://qrlwallet.com/api/qrl-rpc/rc1",
     ),
     ethChainId: envChainId("TAKER_ETH_CHAIN_ID", protocolV2Config.ethChainId),
     qrlChainId: envChainId("TAKER_QRL_CHAIN_ID", protocolV2Config.qrlChainId),
@@ -78,7 +78,10 @@ export function loadTakerReadConfig(): TakerReadConfig {
     qrlHtlc: env("TAKER_QRL_HTLC", protocolV2Config.qrlHtlc),
     confirmations: envInt("TAKER_CONFIRMATIONS", 3),
     netTimeoutMs: envInt("TAKER_NET_TIMEOUT_MS", 20_000),
-    logChunkBlocks: envInt("TAKER_LOG_CHUNK_BLOCKS", DEFAULT_LOG_CHUNK_BLOCKS),
+    logChunkBlocks: envInt(
+      "TAKER_LOG_CHUNK_BLOCKS",
+      defaultLogChunkBlocks(protocolV2Config.ethChainId),
+    ),
     txTimeoutMs: envInt("TAKER_TX_TIMEOUT_MS", 180_000),
     pollMs: envInt("TAKER_POLL_MS", 5_000),
     resendAfterS: envInt("TAKER_RESEND_AFTER_S", 240),

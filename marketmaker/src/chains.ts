@@ -7,6 +7,7 @@ import { Web3, type Transaction } from "@theqrl/web3";
 import type { Config } from "./config.js";
 import { assertQip55ExecutionReady } from "./qip55.js";
 import { assertQrlRuntime, settlementGasLimit, type LegRpc } from "./htlc.js";
+import { NonceInDoubtError, type QrlNonceLane } from "./registry-lane.js";
 
 /** Bound any promise so a hung library call cannot wedge the single-
  *  threaded tick. Used for @theqrl/web3, which takes no abort signal; the
@@ -54,6 +55,11 @@ export type QrlLegConfig = Pick<
  *  credit move sets it; locks and approvals do not. */
 export interface SendOptions {
   settlement?: boolean;
+  /** Called once with the transaction hash as soon as the node holds the
+   *  transaction, before its receipt is awaited. The send never waits on
+   *  it, and a callback that throws is ignored, because the transaction is
+   *  already on its way. Only the maker's initiator locks pass one. */
+  onSent?: (hash: string) => void;
 }
 
 /** Transaction sender surface shared by both legs, so callers and tests
@@ -147,6 +153,18 @@ export const txHashHex = (value: unknown): string => {
   throw new TypeError("QRL transaction response has a malformed hash");
 };
 
+/** Hand a broadcast transaction's hash to the caller's `onSent`. The node
+ *  already holds the transaction, so nothing the callback does may change
+ *  the send: an error it throws is dropped. */
+function reportSent(options: SendOptions, hash: () => string): void {
+  if (options.onSent === undefined) return;
+  try {
+    options.onSent(hash());
+  } catch {
+    // See SendOptions.onSent.
+  }
+}
+
 export class EthLeg implements LegSender {
   readonly address: string;
   private readonly wallet: Wallet;
@@ -211,6 +229,9 @@ export class EthLeg implements LegSender {
       chainId: this.chainId,
       ...(gasLimit === undefined ? {} : { gasLimit }),
     });
+    // ethers resolves once the node took the transaction and answered with
+    // the hash the signed bytes give.
+    reportSent(options, () => tx.hash);
     // Bound the confirmation wait: a stuck tx throws instead of hanging the
     // tick forever, and decide() reconciles from chain state next tick.
     await tx.wait(1, this.txTimeoutMs);
@@ -227,7 +248,16 @@ export class QrlLeg implements LegSender {
   private readonly chainId: bigint;
   private readonly rpc: LegRpc;
 
-  constructor(cfg: QrlLegConfig) {
+  /**
+   * `lane` is set when the OrderRegistry publisher shares this account: every
+   * send then takes an explicit nonce from the shared lane, because the
+   * library would read the mined count and collide with a pending registry
+   * transaction. Without a lane the send is the library's, as before.
+   */
+  constructor(
+    cfg: QrlLegConfig,
+    private readonly lane?: QrlNonceLane,
+  ) {
     this.web3 = new Web3(new Web3.providers.HttpProvider(cfg.qrlRpcUrl));
     const account = this.web3.qrl.accounts.seedToAccount(cfg.qrlHexseed);
     assertQip55ExecutionReady(account.address, cfg.qrlHtlc);
@@ -301,17 +331,68 @@ export class QrlLeg implements LegSender {
         ? settlementGasLimit(qrlUint(estimated))
         : (qrlUint(estimated) * 13n) / 10n;
     await assertQrlRuntime(this.rpc);
+    const tx: Transaction = { ...base, gas, maxPriorityFeePerGas: tip };
+    let sending: ReturnType<Web3["qrl"]["sendTransaction"]>;
+    if (this.lane === undefined) {
+      sending = this.web3.qrl.sendTransaction(tx);
+      // The library emits the hash once the node took the raw transaction
+      // and answered with its Keccak-512 hash, before it polls for the
+      // receipt. The send starts on the next turn of the event loop, so a
+      // listener attached here is in time.
+      sending.on("transactionHash", (hash: unknown) => {
+        reportSent(options, () => txHashHex(hash));
+      });
+    } else {
+      sending = (await this.broadcastInLane(this.lane, tx, options)).sending;
+    }
     const receipt: unknown = await withTimeout(
-      this.web3.qrl.sendTransaction({
-        ...base,
-        gas,
-        maxPriorityFeePerGas: tip,
-      }),
+      sending,
       this.txTimeoutMs,
       "qrl sendTransaction",
     );
     if (!isRecord(receipt))
       throw new TypeError("QRL transaction response is malformed");
     return txHashHex(receipt.transactionHash);
+  }
+
+  /** Broadcast with the lane's next nonce. The lane is held until the node
+   *  answered the broadcast (its hash, or a refusal) and released before the
+   *  receipt wait, which the caller runs as before. */
+  private broadcastInLane(
+    lane: QrlNonceLane,
+    tx: Transaction,
+    options: SendOptions,
+  ): Promise<{ sending: ReturnType<Web3["qrl"]["sendTransaction"]> }> {
+    return lane.submit(async (nonce) => {
+      const sending = this.web3.qrl.sendTransaction({ ...tx, nonce });
+      const node = { answered: false };
+      const broadcast = new Promise<{
+        sending: ReturnType<Web3["qrl"]["sendTransaction"]>;
+      }>((resolve, reject) => {
+        sending.on("transactionHash", (hash: unknown) => {
+          node.answered = true;
+          reportSent(options, () => txHashHex(hash));
+          resolve({ sending });
+        });
+        sending.then(
+          () => {
+            node.answered = true;
+            resolve({ sending });
+          },
+          (error: unknown) => {
+            node.answered = true;
+            reject(error instanceof Error ? error : new Error(String(error)));
+          },
+        );
+      });
+      try {
+        return await withTimeout(broadcast, this.netTimeoutMs, "qrl broadcast");
+      } catch (error) {
+        // Timed out with the library still sending: the nonce stays taken
+        // until the send settles or the node counts it.
+        if (!node.answered) throw new NonceInDoubtError(error, broadcast);
+        throw error;
+      }
+    });
   }
 }

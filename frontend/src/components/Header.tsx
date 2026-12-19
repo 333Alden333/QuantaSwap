@@ -11,6 +11,7 @@ import type { Theme } from "@/lib/theme";
 const navItems = [
   { to: "/", label: "Swap" },
   { to: "/how-it-works", label: "How it works" },
+  { to: "/makers", label: "Makers & takers" },
 ];
 
 interface WalletSlotProps {
@@ -89,7 +90,7 @@ export function Header(props: Props) {
   const isDark = props.theme === "dark";
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-card/90 backdrop-blur">
-      <div className="mx-auto flex min-h-16 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-2.5 sm:flex-nowrap sm:py-0">
+      <div className="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-2.5 sm:flex-nowrap sm:py-0">
         <div className="flex items-center gap-6">
           <Link to="/" aria-label="QuantaSwap home">
             <Logo className="[&>span]:hidden sm:[&>span]:inline" />
@@ -102,10 +103,10 @@ export function Header(props: Props) {
             ))}
           </nav>
         </div>
-        <span className="text-xs font-medium text-muted-foreground sm:hidden">Testnet v3</span>
+        <span className="text-xs font-medium text-muted-foreground sm:hidden">RC1 Testnet</span>
         <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
           <span className="mr-1 hidden text-xs font-medium text-muted-foreground sm:inline">
-            Testnet v3
+            RC1 Testnet
           </span>
           <WalletSlot
             label="ETH wallet"

@@ -7,6 +7,7 @@ COPY marketmaker/tsconfig.json ./
 COPY marketmaker/src ./src
 COPY config/protocol-v2.json /app/config/protocol-v2.json
 COPY config/protocol-v2-vectors.json /app/config/protocol-v2-vectors.json
+COPY config/profiles/base-sepolia.json /app/config/profiles/base-sepolia.json
 RUN npm run build
 RUN npm prune --omit=dev
 

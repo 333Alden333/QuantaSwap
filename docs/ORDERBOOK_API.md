@@ -294,7 +294,7 @@ by JSON.stringify of this array, with no whitespace:
 
 `primaryType` is exactly OrderV2, FillIntentV2, FillV2 or CancelV2. Domain pairs
 are ordered as name, version, ethChainId, ethHtlc, qrlChainId, qrlGenesisHash,
-qrlHtlc. They bind QuantaSwap version 2, Sepolia 11155111, QRL chain 3151910,
+qrlHtlc. They bind QuantaSwap version 2, Sepolia 11155111, QRL chain 32382 (RC1),
 its pinned 64-byte block 0 hash and both qualified HTLC deployments from
 `config/protocol-v2.json`. Every artifact contains the complete domain.
 
@@ -438,7 +438,7 @@ fill-intent caps included:
 
 | Class                    | Limit    | Notes                                          |
 | ------------------------ | -------- | ---------------------------------------------- |
-| Reads (`GET`)            | 1440/min | heartbeats count as reads despite being `POST` |
+| Reads (`GET`)            | 1440/min | heartbeats count as reads despite being `POST`; `/registry/*` included |
 | Mutations (other `POST`) | 120/min  |                                                |
 
 Take and FillIntent caps, per IP (fairness for shared demo liquidity, not
@@ -463,10 +463,10 @@ request is refused with `503`, `Retry-After: 1` and
 applied, so retry after the named delay. A share of the bound
 (`ORDERBOOK_RESERVED_MAKER_MUTATIONS`, default 8) is reachable only by a caller
 that presents the order's maker token in `X-Maker-Token`, on `/cancel`,
-`/cancel/signed`, `/fill` and `/hashlock`, so a taker rush cannot stop a maker
-from withdrawing or filling an order.
+`/cancel/signed`, `/fill`, `/hashlock` and `/lock-sent`, so a taker rush cannot
+stop a maker from withdrawing or filling an order.
 
-**Makers: send the token in the header on those four routes.** The book reads
+**Makers: send the token in the header on those five routes.** The book reads
 `X-Maker-Token` before it reads the body, so a client that carries its
 capability only in the body is admitted through the ordinary lane and can be
 refused while the reserved one sits empty. Send it in both places: the header
@@ -612,8 +612,116 @@ All `*At` fields are Unix milliseconds. Federation-wide state is `disabled`,
 `degraded`, or `stale`. The peer id is the public label at the same position in
 `ORDERBOOK_FEDERATION_PEER_IDS`, or `peer-N` when no labels are configured.
 Status omits peer URLs, raw cursors, feed ids, errors, file paths, orders,
-accounts, and capabilities. `GET /status` allows wildcard read CORS and uses
-`Cache-Control: no-store`.
+accounts, and capabilities. The one exception is the optional `registry`
+block below: it carries only public chain data (the registry address, block
+numbers and hashes) and fixed error text. `GET /status` allows wildcard read
+CORS and uses `Cache-Control: no-store`.
+
+`registry` reports the optional OrderRegistry index (`docs/ORDER_REGISTRY.md`,
+"Indexing"). It is `{"enabled": false}` unless the operator configured one;
+otherwise:
+
+```jsonc
+{
+  "enabled": true,
+  "address": "Qfff5...",
+  "confirmations": 3,
+  "endpoint": 1,          // position of the RPC endpoint in use, from 1
+  "endpoints": 2,
+  "head": 3712,           // newest block the endpoint reported
+  "confirmedHead": 3709,  // head minus confirmations
+  "cursor": { "number": 3709, "hash": "0x..." }, // last block read
+  "lag": 0,               // confirmedHead minus cursor
+  "lastPollAt": 1797236863000,
+  "lastSuccessAt": 1797236863000,
+  "lastError": null,      // or { "at": ..., "message": "endpoint 1: ..." }
+  "lastSaveError": null,
+  "reorgs": 0,
+  "resyncs": 0,
+  "records": { "orders": 2, "openOrders": 0, "intents": 0, "terminals": 0, "makers": 1 },
+  "refused": 1,           // records that failed a reader check
+  "capped": 0,            // all retention caps on the latest index rebuild
+  "liveCapped": 0,        // live posts omitted during that rebuild
+  "historyCapped": 0,     // expired or closed posts omitted
+  "lastLiveCapAt": null,  // most recent live omission since startup, in ms
+  "unverifiedFills": 0,   // fills that closed an order but failed a payload check
+  "withdrawSignedOrders": false,
+  "withdrawnSignedOrders": 0
+}
+```
+
+An RPC failure shows in `lastError` with a fixed message and leaves `status`,
+`/health` and the signed book unchanged. The message names the endpoint by its
+position in the configured list.
+
+### `GET /registry/orders`: orders indexed from the OrderRegistry
+
+Answers `404 {"error":"registry indexing is not enabled"}` unless the operator
+configured the registry index. Otherwise it lists the open, unexpired orders
+the index read from confirmed `OrderPosted` logs that passed every reader
+check, newest first:
+
+```jsonc
+{
+  "registry": "Qfff5...",
+  "chainId": "32382",
+  "head": 3712,
+  "confirmedHead": 3709,
+  "cursor": { "number": 3709, "hash": "0x..." },
+  "orders": [
+    {
+      "orderId": "0xa20e...",      // bytes32, derived from maker and nonce
+      "maker": "Q6153...",
+      "orderDigest": "0x...",      // SHA-256 of the payload
+      "expiresAt": 1797238000,
+      "order": { "direction": "eth->qrl", ... }, // the decoded OrderV2 terms
+      "payload": "0x...",          // the canonical OrderV2 bytes, as posted
+      "source": {
+        "blockNumber": 3683,
+        "blockHash": "0x...",
+        "blockTimestamp": 1797235072,
+        "transactionHash": "0x...",
+        "logIndex": 0,
+        "confirmations": 29
+      }
+    }
+  ]
+}
+```
+
+These orders are a separate, read-only view. They never appear in
+`GET /orders`, the SSE stream or the federation feed, and this book accepts no
+intent or fill for them: the registry and the HTLCs carry those. An order
+leaves the list once it expires or a confirmed `OrderCancelled` or
+`OrderFilled` for it is read. Wildcard read CORS, `Cache-Control: no-store`.
+
+Use these rows for discovery. A maker can refresh or withdraw its signed
+quote while the registry still shows the original order as open. At the
+kit's default refresh settings, a maker can replace a quote with under 105
+seconds left. Check the current signed order, its digest, remaining lifetime
+and maker availability before offering a take.
+
+### `GET /registry/makers`: maker endpoints from the OrderRegistry
+
+Same `404` and envelope as above, with `makers` in place of `orders`: for each
+maker, the newest `MakerEndpoint` announcement of the last 3 hours, listed only
+while its `expiresAt` is in the future.
+
+```jsonc
+{
+  "makers": [
+    {
+      "maker": "Q6153...",
+      "endpoint": "https://maker.example/api/quotes", // null if not UTF-8
+      "endpointHex": "0x6874...",
+      "expiresAt": 1797238913,
+      "source": { "blockNumber": 3688, "...": "as above" }
+    }
+  ]
+}
+```
+
+The endpoint is the maker's own claim. A client treats it as untrusted input.
 
 ### `GET /federation/v2/events`: mirror pull feed
 
@@ -969,6 +1077,43 @@ For a private order, also send `X-Maker-Token` or `token`. →
 `200 {"order": Order}` with status `cancelled`. The proof is a permanent
 tombstone through OrderV2 validity and exact retries are idempotent. The
 returned order includes `cancelProof`, `cancelAuth`, and `cancelDigest`.
+
+### `POST /orders/:id/lock-sent`: report the broadcast initiator lock (maker)
+
+```jsonc
+{
+  "leg": "qrl",
+  "txHash": "0x<128 lowercase hex>",
+}
+```
+
+Send `X-Maker-Token`, or `token` in the body; the header wins. The order must
+stand at `locking` under a maker-signed FillV2. `leg` is the leg the maker locks
+first (`eth` for `eth->qrl`, `qrl` for `qrl->eth`) and `txHash` must fit it:
+`0x` and 64 lowercase hex on `eth`, `0x` and 64 or 128 lowercase hex on `qrl`.
+→ `200 {"lockSent": {"leg": "qrl", "txHash": "0x...", "sentAt": 1752300000}}`,
+where `sentAt` is when the book took the report, in seconds. `404` for an
+unknown id, `403` for a missing or wrong maker token, `409` when no maker-signed
+fill holds the order in `locking` (an open, cancelled or legacy row), `400` for
+the other leg, a hash that does not fit, or any other field.
+
+A QRL block can take a minute, so the maker sends this as soon as its node holds
+the lock, and the swap page links the transaction as pending until the chain
+shows the lock. The report is display only: the page still reads the chain
+before the taker may lock. The book keeps one report per order, in memory only.
+A later report replaces the earlier one, the same report again keeps its first
+`sentAt`, and a report is dropped after 6 h or once its order leaves `locking`;
+at most 512 are held and the oldest goes first. A report never reaches the
+orders file, the federation feed, `/status` or any order view, and a restart
+forgets it. Mirrors do not receive it, so a taker who reads the order through
+another mirror sees no pending link.
+
+### `GET /orders/:id/lock-sent`: the maker's broadcast lock
+
+→ `200 {"lockSent": {"leg", "txHash", "sentAt"}}`, or `200 {"lockSent": null}`
+while the book holds no report. Gated exactly like `GET /orders/:id`: a private
+order needs `X-Share-Token`, and without a valid one the answer is the same
+`404` as an unknown id.
 
 ### `POST /orders/take`: take by terms (taker)
 

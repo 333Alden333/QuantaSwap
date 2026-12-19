@@ -21,7 +21,11 @@ import {
   type LegRpc,
 } from "./htlc.js";
 import { MakerHealth } from "./health.js";
-import { createMakerEngine, type MakerEngine } from "./maker-engine.js";
+import {
+  createMakerEngine,
+  type EngineRegistry,
+  type MakerEngine,
+} from "./maker-engine.js";
 import {
   OrderBookClient,
   OrderBookConflictError,
@@ -153,6 +157,18 @@ export class FakeMakerBook extends OrderBookClient {
   failCreate = false;
   /** Fail the publication of a fill as an unreachable book does. */
   failFill = false;
+  /** Fail the publication of a signed cancellation as an unreachable book
+   *  does, leaving every other route working. */
+  failCancel = false;
+  /** Hold the signed cancellation of these orders until the promise
+   *  settles, as a book that hangs on that route. */
+  readonly cancelGates = new Map<string, Promise<void>>();
+  /** Fail the list of an order's proposals as an unreachable book does,
+   *  leaving every other route working. */
+  failIntents = false;
+  /** Refuse a signed cancellation once the order's signed life is over, with
+   *  the real book's 400. */
+  refuseExpiredCancel = false;
   /** Answer the quote of this asset with a plain error (a 400). */
   rejectQuoteFor: string | null = null;
   /** Reject every quote with 409. */
@@ -161,6 +177,15 @@ export class FakeMakerBook extends OrderBookClient {
   filterExpired = true;
   /** Count of create calls that carried a body per order id. */
   readonly createBodies = new Map<string, Set<string>>();
+  /** Every broadcast-lock report the maker posted, accepted or not, in
+   *  order. */
+  readonly lockSentPosts: {
+    orderId: string;
+    body: unknown;
+    headerToken: string | undefined;
+  }[] = [];
+  /** Fail every broadcast-lock report as an unreachable book does. */
+  failLockSent = false;
 
   constructor(private readonly clock: () => number) {
     super("http://book.invalid/api", 1_000);
@@ -279,6 +304,10 @@ export class FakeMakerBook extends OrderBookClient {
   ): Promise<Record<string, unknown>> {
     // Yield once, as a real transport does, then answer from memory.
     await Promise.resolve();
+    const held = /^\/orders\/([0-9a-f]{64})\/cancel\/signed$/.exec(path);
+    const gate =
+      held === null ? undefined : this.cancelGates.get(held[1] ?? "");
+    if (gate !== undefined) await gate;
     return this.route(method, path, body, headers, options);
   }
 
@@ -343,6 +372,9 @@ export class FakeMakerBook extends OrderBookClient {
       return { order: this.view(this.find(id, headers, false)) };
     }
     if (method === "GET" && action === "intents") {
+      if (this.failIntents) {
+        throw new OrderBookUnavailableError("order book is down");
+      }
       const row = this.find(id, headers, true);
       return { intents: row.intents };
     }
@@ -350,6 +382,35 @@ export class FakeMakerBook extends OrderBookClient {
       const row = this.orders.get(id);
       if (row === undefined) throw new OrderGoneError("order not found");
       return { order: this.view(row) };
+    }
+    if (method === "POST" && action === "lock-sent") {
+      const headerToken = headers["X-Maker-Token"];
+      this.lockSentPosts.push({ orderId: id, body, headerToken });
+      if (this.failLockSent) {
+        throw new OrderBookUnavailableError("order book is down");
+      }
+      // The real book's checks: the maker capability, then a signed fill
+      // that put the order in `locking`.
+      const row = this.orders.get(id);
+      if (row === undefined) throw new OrderGoneError("order not found");
+      if (headerToken !== row.makerToken) {
+        throw new Error("invalid maker token");
+      }
+      if (row.status !== "locking" || row.fill === null) {
+        throw new OrderBookConflictError(
+          "order has no maker-signed fill awaiting its lock",
+        );
+      }
+      if (
+        !isRecord(body) ||
+        typeof body.leg !== "string" ||
+        typeof body.txHash !== "string"
+      ) {
+        throw new Error("malformed lock report");
+      }
+      return {
+        lockSent: { leg: body.leg, txHash: body.txHash, sentAt: this.clock() },
+      };
     }
     if (method === "POST" && action === "fill") {
       if (this.failFill) {
@@ -372,7 +433,16 @@ export class FakeMakerBook extends OrderBookClient {
       return { order: this.view(row) };
     }
     if (method === "POST" && action === "cancel/signed") {
+      if (this.failCancel) {
+        throw new OrderBookUnavailableError("order book is down");
+      }
       const row = this.find(id, headers, true);
+      if (
+        this.refuseExpiredCancel &&
+        this.clock() >= row.signed.auth.expiresAt
+      ) {
+        throw new Error("referenced order is expired");
+      }
       if (!isCancelBody(body)) throw new Error("malformed cancel body");
       const cancel = body;
       row.cancel = { cancel: cancel.cancel, auth: cancel.auth };
@@ -455,6 +525,16 @@ export class FakeMakerBook extends OrderBookClient {
   }
 }
 
+/** The market behind the harness's USD feed: the ETH price in USD (QRL
+ *  stays at 1 USD), whether the source is down, and how often it was asked.
+ *  `hangS` moves the clock on at every fetch, as a source that hangs. */
+export interface UsdFeedControl {
+  ethUsd: number;
+  down: boolean;
+  fetches: number;
+  hangS?: number;
+}
+
 export interface MakerHarnessOptions {
   /** "request" builds a request maker; the default is the ladder maker. */
   mode?: "ladder" | "request";
@@ -468,12 +548,18 @@ export interface MakerHarnessOptions {
   usdFeed?: boolean;
   /** Age of the upstream prices of that feed, in seconds. */
   usdFeedAgeS?: number;
+  /** That feed's market, which a test changes between ticks. */
+  usdFeedControl?: UsdFeedControl;
+  /** That feed's refresh interval (MM_PRICE_REFRESH_S); 1 s by default. */
+  usdFeedRefreshS?: number;
   /** A client the engine and the request maker use where the tests use the
    *  in-memory book, for a run against a real order book process. */
   engineBook?: OrderBookClient;
   /** Start of the harness clock; the wall clock for a run against a real
    *  order book, which judges time by its own. */
   startS?: number;
+  /** The OrderRegistry hooks the engine gets when the publisher is on. */
+  engineRegistry?: EngineRegistry;
 }
 
 const KEEP_ENV = [
@@ -484,6 +570,12 @@ const KEEP_ENV = [
   "MM_REQUEST_MODE",
   "MM_STATE_FILE",
   "MM_ASSETS",
+  "MM_REGISTRY_ADDRESS",
+  "MM_REGISTRY_POST",
+  "MM_REGISTRY_FILL",
+  "MM_REGISTRY_INTENTS",
+  "MM_REGISTRY_MAX_GAS_PER_HOUR",
+  "MM_REGISTRY_CONFIRMATIONS",
 ];
 
 /** A config read with the given environment, restored afterwards. */
@@ -624,20 +716,25 @@ export async function makerHarness(
             {
               name: "test",
               minIntervalS: 0,
-              fetch: () =>
-                Promise.resolve({
-                  qrl: { usd: 1, atS: clock() - (options.usdFeedAgeS ?? 0) },
+              fetch: () => {
+                const market = options.usdFeedControl;
+                if (market !== undefined) {
+                  market.fetches += 1;
+                  time.now += market.hangS ?? 0;
+                  if (market.down) return Promise.reject(new Error("down"));
+                }
+                const atS = clock() - (options.usdFeedAgeS ?? 0);
+                return Promise.resolve({
+                  qrl: { usd: 1, atS },
                   assets: {
-                    ETH: {
-                      usd: 2_000,
-                      atS: clock() - (options.usdFeedAgeS ?? 0),
-                    },
-                    USDC: { usd: 1, atS: clock() - (options.usdFeedAgeS ?? 0) },
+                    ETH: { usd: market?.ethUsd ?? 2_000, atS },
+                    USDC: { usd: 1, atS },
                   },
-                }),
+                });
+              },
             },
           ],
-          refreshS: 1,
+          refreshS: options.usdFeedRefreshS ?? 1,
           maxAgeS: 1_800,
           staticMilli: null,
           timeoutMs: 1_000,
@@ -695,6 +792,9 @@ export async function makerHarness(
       requestStep: async () => {
         await requestMaker?.step();
       },
+      ...(options.engineRegistry === undefined
+        ? {}
+        : { registry: options.engineRegistry }),
     });
     if (cfg.requestMode !== null) {
       requestMaker = new RequestMaker({

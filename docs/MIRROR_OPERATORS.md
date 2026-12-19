@@ -44,7 +44,7 @@ tag you chose. Pinning the full tag identity rejects a validly signed older
 release presented under a newer name:
 
 ```bash
-release=0.4.2
+release=0.6.0
 image=ghcr.io/digitalguards/quantaswap-orderbook
 identity="https://github.com/DigitalGuards/QuantaSwap/.github/workflows/orderbook-release.yml@refs/tags/orderbook-v${release}"
 issuer=https://token.actions.githubusercontent.com
@@ -291,7 +291,8 @@ What the bound covers and what it does not:
   one, so the batch latency a mutation can inherit is two commits.
 
 A share of the bound is reachable only by the maker write routes, which are
-`POST /orders/signed`, `/cancel`, `/cancel/signed`, `/fill` and `/hashlock`:
+`POST /orders/signed`, `/cancel`, `/cancel/signed`, `/fill`, `/hashlock` and
+`/lock-sent`:
 
 ```dotenv
 ORDERBOOK_RESERVED_MAKER_MUTATIONS=8
@@ -312,8 +313,9 @@ body-read share, the same as any other caller.
 
 A request reaches the reserved lane by presenting the order's maker token in
 `X-Maker-Token`, checked against the stored commitment before the body is read.
-The header works on `/cancel` and `/hashlock` as well as on `/cancel/signed` and
-`/fill`, and on those two legacy routes it also authorises the request, so the
+The header works on `/cancel` and `/hashlock` as well as on `/cancel/signed`,
+`/fill` and `/lock-sent`, and on those two legacy routes it also authorises the
+request, so the
 admission decision and the authorisation agree about who is calling. A request
 to a maker path without a valid token is a taker-lane request: keying the
 reservation on the path alone would let anyone reach it by naming a maker route.
@@ -472,6 +474,20 @@ ORDERBOOK_CORS_ORIGINS=https://dev.quantaswap.io
 Public order snapshots, SSE, status, and federation feeds use wildcard read
 CORS. Mutation responses echo only an exact configured origin, never
 credentials. Keep capability headers and request bodies out of proxy logs.
+
+### Optional: index the on-chain OrderRegistry
+
+A mirror can also read the on-chain OrderRegistry as a second, read-only
+source. It is off by default and stays off unless you set
+`ORDERBOOK_REGISTRY_ADDRESS` and `ORDERBOOK_REGISTRY_RPC_URLS`
+(`server/README.md`, "Optional registry index"). Registry records are served
+on `/api/registry/orders` and `/api/registry/makers` only: they never enter
+your signed book, its caps or the federation feed, and an RPC outage shows in
+the `registry` block of `/api/status` without changing readiness. The index
+keeps a small cache file beside the orders file; back it up or not, it is
+rebuilt from the chain. The index has no Tor route, so the book refuses to
+start with both the registry and `ORDERBOOK_FEDERATION_ONION_ONLY=true` set;
+the onion-only profile below therefore runs without it.
 
 ## 4. Run the onion-only Tor profile
 
@@ -829,7 +845,11 @@ point at one volume.
 Peer outages do not change local readiness. That prevents a remote failure from
 causing restart loops while still making incomplete discovery visible. Status
 contains no URL, cursor, feed id, raw error, state path, order, account, or
-capability. Timestamp fields are Unix milliseconds.
+capability. The optional `registry` block is the one exception: it carries
+only public chain data (the registry address, block numbers and hashes) and
+fixed error text. Timestamp fields are Unix milliseconds. With the registry
+index on, also alert when `registry.lastError` stays set or `registry.lag`
+keeps growing.
 
 Also monitor HTTPS from a different network. A loopback-only health check cannot
 detect DNS, CDN, certificate, firewall, or reverse-proxy failures.
@@ -896,6 +916,28 @@ For an update:
 4. start the new version with the same named volume;
 5. verify health, status, feed, SSE, and logs through public HTTPS;
 6. retain the prior image digest and backup until the observation window ends.
+
+**Updating from 0.4.x to 0.5.0.** Order book 0.5.0 serves the QRL 2.0 test network
+with 512-bit hashes (chain 3151910). The orders and federation data that 0.4.x
+wrote belong to the previous network, and 0.5.0 stops at startup on them with
+`maker signature is invalid`. For this update, step 4 starts 0.5.0 on a new,
+empty named volume: after the encrypted snapshot, set `ORDERBOOK_STATE_VOLUME`
+to a new name. The old volume stays untouched beside the snapshot, and a
+rollback restores the previous `.env` (image digest and volume name). Federate
+only with peers on 0.5.0 or later: a 0.4.x book refuses every order signed for
+the new network.
+
+**Updating from 0.5.0 to 0.6.0.** Order book 0.6.0 serves the QRL Foundation's
+QRL v2.0 RC1 Testnet (chain 32382). The HTLCv3 address is the same as on chain
+3151910, but every portable order signs the QRL chain id and block 0 hash, so
+the orders and federation data that 0.5.0 wrote belong to the 512-bit network
+and do not verify against the RC1 profile: 0.6.0 stops at startup on them with
+`maker signature is invalid`. For this update, step 4 starts 0.6.0 on a new,
+empty named volume: after the encrypted snapshot, set `ORDERBOOK_STATE_VOLUME`
+to a new name. The old volume stays untouched beside the snapshot, and a
+rollback restores the previous `.env` (image digest and volume name). Federate
+only with peers on 0.6.0 or later: a 0.5.0 book refuses every order signed for
+RC1.
 
 If startup rejects state, stop. Preserve the exact file and use the prior image
 for recovery. Never erase or replace state merely to make a new binary boot.

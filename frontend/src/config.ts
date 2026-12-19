@@ -1,18 +1,53 @@
 import { isArray, isRecord } from "./utils/guards";
 /// <reference types="vite/client" />
-import deployment from "../../config/protocol-v2.json";
+import { protocolV2Config as deployment } from "./lib/protocol-v2-config";
+
+// Per-chain display and proxy metadata for the EVM leg. The active
+// deployment profile (lib/protocol-v2-config.ts) selects the chain.
+interface EvmLegMeta {
+  name: string;
+  rpc: string;
+  logsRpc: string;
+  /** Widest eth_getLogs range the logs endpoint accepts. */
+  logChunkBlocks: number;
+  explorer: string;
+}
+const EVM_LEGS: Record<string, EvmLegMeta> = {
+  "11155111": {
+    name: "Sepolia",
+    rpc: "/rpc/sepolia",
+    logsRpc: "/rpc/sepolia-logs",
+    logChunkBlocks: 5_000,
+    explorer: "https://sepolia.etherscan.io",
+  },
+  "84532": {
+    name: "Base Sepolia",
+    rpc: "/rpc/base-sepolia",
+    logsRpc: "/rpc/base-sepolia-logs",
+    // sepolia.base.org answers "eth_getLogs is limited to a 200 range"
+    // (measured 2026-12-08). With 200 ms blocks a day is 432,000 blocks, so
+    // a credit scan here is thousands of queries: production routes
+    // /rpc/base-sepolia-logs to an endpoint without the cap and raises this.
+    logChunkBlocks: 200,
+    explorer: "https://sepolia.basescan.org",
+  },
+};
+const EVM_LEG = EVM_LEGS[deployment.ethChainId];
+if (EVM_LEG === undefined)
+  throw new Error(`No EVM leg metadata for chain ${deployment.ethChainId}`);
 
 // `confirmations`: extra block depth a counterparty lock must reach
 // before this client acts on it irreversibly (taker locking, maker
 // revealing the secret). 0 acts as soon as the lock is included at the
-// head block: a deliberate testnet-speed choice that accepts depth-1
-// reorg risk (worst case, the maker's claim broadcast publishes the
-// preimage while the taker's lock reorgs away; see lib/htlc.ts).
+// head block: a testnet-speed choice that accepts depth-1 reorg risk
+// (worst case, the maker's claim broadcast publishes the preimage while the
+// taker's lock reorgs away; see lib/htlc.ts). The QRL leg waits two blocks
+// on RC1; the Sepolia leg keeps 0.
 // Production MUST gate on the `finalized` tag instead (ARCHITECTURE
 // section 2 sizes the timelock margins for full ~13 min finality).
 export const QRL_LEG = {
   key: "qrl" as const,
-  name: "Testnet v3",
+  name: "RC1 Testnet",
   asset: "QRL",
   // Unit label for amount displays. Ecosystem convention: amounts show as
   // "Quanta"; "QRL" stays the ticker in pair labels (QRL/USDC) and the
@@ -22,24 +57,32 @@ export const QRL_LEG = {
   genesisHash: deployment.qrlGenesisHash,
   htlc: deployment.qrlHtlc,
   rpc: "/rpc/qrl",
-  confirmations: 0,
+  // RC1 has several validators, so a short reorganisation is possible there:
+  // wait two blocks (about two minutes) before acting on a QRL lock.
+  confirmations: 2,
   explorerTx: "https://shorscan.com/tx/",
   explorerAddress: "https://shorscan.com/address/",
 };
 
+// The OrderRegistry on the RC1 Testnet (docs/DEPLOYMENTS.md, deployed 14 Dec
+// 2026). Makers can list orders there. It holds no funds, has no owner and
+// cannot be changed.
+export const QRL_ORDER_REGISTRY =
+  "QfFf52aa5ad8736777207a57EF6cbC658e9883b928C1833938257a54C0Bb3B8f3ADe62663220E2c41FD5BD9f2f7F043f963aF729B6815c0d56682fF7e0782A64C";
+
 export const ETH_LEG = {
   key: "eth" as const,
-  name: "Sepolia",
+  name: EVM_LEG.name,
   // The chain's native coin; ERC-20 legs carry their asset on the order
   // and the persisted swap (see lib/assetRegistry.ts).
   asset: "ETH",
   display: "ETH",
   chainIdHex: `0x${BigInt(deployment.ethChainId).toString(16)}`,
   htlc: deployment.ethHtlc,
-  rpc: "/rpc/sepolia",
+  rpc: EVM_LEG.rpc,
   confirmations: 0,
-  explorerTx: "https://sepolia.etherscan.io/tx/",
-  explorerAddress: "https://sepolia.etherscan.io/address/",
+  explorerTx: `${EVM_LEG.explorer}/tx/`,
+  explorerAddress: `${EVM_LEG.explorer}/address/`,
 };
 
 // New deployments never adopt prior-chain swap secrets, orders, or stages.
@@ -61,7 +104,8 @@ export {
 // scans ("archive request"), so event lookups go to the EF's ethpandaops
 // endpoint, which serves them from genesis. Everything else stays on the
 // main Sepolia RPC.
-export const ETH_LOGS_RPC = "/rpc/sepolia-logs";
+export const ETH_LOGS_RPC = EVM_LEG.logsRpc;
+export const ETH_LOG_CHUNK_BLOCKS = EVM_LEG.logChunkBlocks;
 
 export type LegKey = "qrl" | "eth";
 

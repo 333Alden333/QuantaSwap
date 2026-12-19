@@ -13,7 +13,7 @@ Wire-level details for every endpoint used here:
 [LIQUIDITY_PROVIDERS.md](LIQUIDITY_PROVIDERS.md).
 
 **Testnet only.** QuantaSwap has not completed a real-value deployment review.
-Use Sepolia assets and private QRL v3 testnet funds until that milestone is
+Use Sepolia assets and QRL v2.0 RC1 Testnet Quanta until that milestone is
 explicitly closed in the project release notes.
 
 ## The taker lifecycle
@@ -68,8 +68,9 @@ the maker then walks away.
    credits the amount and the client collects it by itself. Once the address
    holds USDC a transfer needs about 33,000 and the payout is delivered inside
    the claim. Finding which swap left a credit means walking `eth_getLogs` in
-   chunks of `TAKER_LOG_CHUNK_BLOCKS` blocks (default 5000), so the Ethereum
-   RPC must answer log queries of at least that many blocks.
+   chunks of `TAKER_LOG_CHUNK_BLOCKS` blocks (default 5000; 200 on the Base
+   Sepolia profile, the cap of the public endpoint), so the Ethereum RPC must
+   answer log queries of at least that many blocks.
 
 Every irreversible step runs through one pure decision function
 (`marketmaker/src/taker-policy.ts`) and every piece of recovery material is
@@ -119,9 +120,10 @@ Fund both printed addresses:
   sponsor claims submit your payout claim themselves. Keep a small balance
   anyway so you can always claim and refund on your own.
 
-Testnet sources: QRL from the [ShorScan faucet](https://shorscan.com/faucet),
-Sepolia ETH from any public Sepolia faucet, Sepolia USDC from
-[faucet.circle.com](https://faucet.circle.com).
+Testnet sources: QRL v2.0 RC1 Testnet Quanta from the
+[ShorScan faucet](https://shorscan.com/faucet) (1 Quanta per claim, once per address and per IP every
+24 hours; RC1 test Quanta is scarce, so size trial swaps to match), Sepolia ETH from any public
+Sepolia faucet, Sepolia USDC from [faucet.circle.com](https://faucet.circle.com).
 
 ## Commands
 

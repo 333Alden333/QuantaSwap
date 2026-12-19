@@ -31,11 +31,16 @@ pull federation; private and unsigned rows stay origin-local.
 
 ## First boot
 
-The profile pins QRL chain ID `3151910`, its exact 64-byte block 0 hash, and both
+The profile pins QRL chain ID `32382` (RC1), its exact 64-byte block 0 hash, and both
 HTLCs in `config/protocol-v2.json`. Portable V2 uses full 64-byte QRL
 identities and canonical message bytes. Old V1 proofs and persisted wire state
 are rejected. Preserve legacy recovery files and begin with a separate state
 volume after settling existing swaps on their original contracts.
+
+`GET /api/prices` serves cached ETH and QRL spot prices for the page ticker. The
+book fetches them on demand from MEXC, Biconomy, CoinGecko, CoinPaprika and
+ShorScan over HTTPS. The onion-only profile gives the book no direct internet
+access, so there the route answers without prices.
 
 The Compose build uses the repository root context. Direct Node deployments
 must preserve `config/protocol-v2.json` as a sibling of `server/`.
@@ -169,6 +174,44 @@ orders, wallet addresses, and capabilities are omitted. A remote peer outage
 does not fail `/api/health` or the top-level local status: this mirror can still
 serve verified state while operators alert separately on
 `federation.state != "healthy"`.
+
+## Optional registry index
+
+The book can index the on-chain OrderRegistry as a read-only source. It is off
+until `ORDERBOOK_REGISTRY_ADDRESS` is set, and `ORDERBOOK_REGISTRY_RPC_URLS`
+must then name one to four QRL JSON-RPC endpoints. Each endpoint is used only
+after its chain id and block 0 hash match `config/protocol-v2.json`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ORDERBOOK_REGISTRY_ADDRESS` | empty (off) | Registry address, `Q` and 128 hex characters |
+| `ORDERBOOK_REGISTRY_RPC_URLS` | empty | Comma-separated HTTP(S) RPC URLs, tried in turn after a failure |
+| `ORDERBOOK_REGISTRY_CONFIRMATIONS` | `3` | Blocks a record must sit behind the head (1 to 64) |
+| `ORDERBOOK_REGISTRY_START_BLOCK` | empty | First block of a fresh index; empty reads the last 3000 blocks |
+| `ORDERBOOK_REGISTRY_POLL_MS` | `15000` | Poll interval (5000 to 600000) |
+| `ORDERBOOK_REGISTRY_WITHDRAW_SIGNED_ORDERS` | `false` | Cross-effect on the signed book, below |
+
+Registry records are served on `GET /api/registry/orders` and
+`GET /api/registry/makers`, and the index reports itself under `registry` in
+`GET /api/status`. They never enter `/api/orders`, the SSE stream or the
+federation feed, so the signed book, its caps and its peers are unchanged. The
+index keeps `<ORDERBOOK_DATA>.registry` beside the orders file, inside the same
+single-writer lease. That file is a cache: when it is missing, unreadable or
+built for a different chain, registry, start block or confirmation depth, the
+index rebuilds it from the chain. Live quotes have their own limit of 256
+(32 per maker), separate from retained history. Signed-order withdrawals
+require a successful poll through the event at the configured depth. RPC errors
+show in `registry.lastError` and never stop the book or flip `/api/health`.
+
+With `ORDERBOOK_REGISTRY_WITHDRAW_SIGNED_ORDERS=true`, a confirmed
+`OrderCancelled` or `OrderFilled` by maker M for order id X closes M's open
+signed order X in this book (status `cancelled`, no CancelV2 proof). A fill
+does so only when it passes every reader check against this book's copy of
+the order. The change stays local and is not federated. See
+`docs/ORDER_REGISTRY.md`, "Indexing".
+
+The index has no Tor route, so the book refuses to start when the registry is
+set together with `ORDERBOOK_FEDERATION_ONION_ONLY=true` (the Tor profile).
 
 ## Optional Tor operator overlay
 
